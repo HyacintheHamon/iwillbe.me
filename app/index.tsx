@@ -194,6 +194,7 @@ function Today() {
   const extra = useRound2();
   const action = useAction();
   const params = useLocalSearchParams<{
+    showIdeas?: string;
     missionId?: string;
     missionText?: string;
     priority?: string;
@@ -379,6 +380,12 @@ function Today() {
     previous?.hard_day,
     update,
   ]);
+
+  useEffect(() => {
+    if (!ready || params.showIdeas !== "1") return;
+    update({ editing: true });
+    router.setParams({ showIdeas: undefined });
+  }, [ready, params.showIdeas, update]);
 
   useEffect(() => {
     if (
@@ -817,8 +824,7 @@ function Today() {
                 </>
               ) : (
                 <>
-                  Who will you be <Text style={{ color: C.gold }}>today</Text>,
-                  and for whom?
+                  Who will you be <Text style={{ color: C.gold }}>today</Text>?
                 </>
               )}
             </Title>
@@ -996,14 +1002,14 @@ function Today() {
           {choosing ? (
             <>
               <View
-                style={[s.card, { borderRadius: 24, padding: 18, gap: 12 }]}
+                style={[s.card, { borderRadius: 24, borderColor: C.ink, padding: 18, gap: 8 }]}
               >
                 <Body
                   style={{
                     color: C.gold,
                     fontFamily: F.bold,
-                    fontSize: 28,
-                    lineHeight: 36,
+                    fontSize: 30,
+                    lineHeight: 38,
                   }}
                 >
                   I will
@@ -1028,8 +1034,6 @@ function Today() {
                     minHeight: 44,
                     width: "100%",
                     paddingVertical: 8,
-                    borderBottomWidth: 1,
-                    borderColor: C.line,
                   }}
                 />
                 <Pressable
@@ -1039,7 +1043,9 @@ function Today() {
                   disabled={!draft.text.trim()}
                   onPress={setFocus}
                   style={{
-                    minHeight: 48,
+                    minHeight: 44,
+                    alignSelf: "flex-end",
+                    paddingHorizontal: 18,
                     borderRadius: 30,
                     backgroundColor: draft.text.trim() ? C.gold : "#E6E0D8",
                     alignItems: "center",
@@ -1055,12 +1061,10 @@ function Today() {
                     Set my focus
                   </Body>
                 </Pressable>
-                <Body
-                  style={{ color: C.muted, textAlign: "center", fontSize: 13 }}
-                >
-                  Or tap an idea below
-                </Body>
               </View>
+              <Body style={{ color: C.muted, fontFamily: F.strong, fontSize: 16 }}>
+                Or tap an idea below
+              </Body>
               <Body style={{ fontFamily: F.bold, fontSize: 18 }}>
                 Ideas from My map
               </Body>

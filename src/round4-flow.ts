@@ -170,6 +170,7 @@ export function todayIdeas(
     )
     .sort(
       (a, b) =>
+        Number(b.meta.created_from === "build_action") - Number(a.meta.created_from === "build_action") ||
         Number(b.meta.created_from === "night_obstacle") -
           Number(a.meta.created_from === "night_obstacle") ||
         b.created_at.localeCompare(a.created_at),
@@ -177,6 +178,7 @@ export function todayIdeas(
   for (const entry of reminders) {
     const pending = pendingFromEntry(entry);
     if (
+      entry.meta.created_from !== "build_action" &&
       pending.missionSnapshot &&
       missionUnavailableReason(pending.missionSnapshot, practice, now, day)
     )
@@ -187,7 +189,7 @@ export function todayIdeas(
       stage:
         entry.meta.created_from === "night_obstacle"
           ? "A smaller step for today"
-          : "Saved by you",
+          : pending.interest || pending.priority || "Saved by you",
       kind: "reminder",
       text: pending.text,
       minutes: pending.missionSnapshot?.minutes,

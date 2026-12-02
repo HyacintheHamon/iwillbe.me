@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Pressable, type ViewStyle } from "react-native";
+import { View, Pressable, ScrollView, type ViewStyle } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { withAccount } from "../src/access-gate";
 import { usePractice } from "../src/practice";
 import { useToday, useLocalNow } from "../src/use-today";
 import { useRound2 } from "../src/round2-store";
 import { useAction } from "../src/use-action";
-import { shiftDay } from "../src/domain";
+import { useFocusMission } from "../src/use-focus-mission";
 import {
   currentWhy,
   interestState,
@@ -25,8 +25,13 @@ import {
   missionUnavailableReason,
   type Level,
 } from "../src/round2";
-import { PRIORITY_WORDS } from "../src/priorities";
-import { growingInterests, discoverInterests } from "../src/round4-map";
+import { priorityName } from "../src/priorities";
+import {
+  growingInterests,
+  discoverInterests,
+  actionWheelItems,
+  interestSteps,
+} from "../src/round4-map";
 import {
   Body,
   Button,
@@ -109,8 +114,8 @@ function MyMap() {
   const [screen, setScreen] = useState<"map" | "build" | "growing">("map");
   const [panel, setPanel] = useState<"priorities" | "people" | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
-  const [priorityChoice, setPriorityChoice] = useState("");
-  const [interestChoice, setInterestChoice] = useState("");
+  const [wordChoice, setWordChoice] = useState("");
+  const [openedPriority, setOpenedPriority] = useState("");
   const [placeChoice, setPlaceChoice] = useState("");
   const [growingChoice, setGrowingChoice] = useState("");
   const [level, setLevel] = useState<Level>("easy");
@@ -134,21 +139,16 @@ function MyMap() {
   );
 
   const priorities = priorityOptions(data);
-  const priorityNames = priorities.length
-    ? priorities
-    : PRIORITY_WORDS.map((item) => item.name);
-  const priority = priorityNames.includes(priorityChoice)
-    ? priorityChoice
-    : priorityNames[0] || "";
+  const words = actionWheelItems(data, openedPriority);
+  const word = words.find((item) => item.id === wordChoice) || words[0];
+  const priority = word?.priority ? word.label : "";
+  const interest = word && !word.priority ? word.label : "";
   const interests = growingInterests(data);
   const activeInterests = interests.filter(
     (entry) => interestState(data, entry) !== "On pause",
   );
-  const interest = activeInterests.some(
-    (entry) => entry.title === interestChoice,
-  )
-    ? interestChoice
-    : "";
+  const activity = activeInterests.find((entry) => entry.title === interest);
+  const steps = activity ? interestSteps(interestState(data, activity)) : [];
   const places = extra.places
     .slice()
     .sort((a, b) => a.sort_order - b.sort_order);
@@ -164,11 +164,21 @@ function MyMap() {
     priority,
     interest,
     place,
+    steps,
   ]);
+  const libraryPool = activity
+    ? MISSIONS.filter(
+        (m) =>
+          steps.includes(m.ladder_step) &&
+          m.interests.some((name) => norm(name) === norm(interest)),
+      )
+    : MISSIONS;
   const selection = selectMission(data, {
     priority,
     interest,
     place,
+    pool: libraryPool,
+    preferSolo: !place,
     where: "anywhere",
     kind: "anywhere",
     level,
@@ -177,7 +187,26 @@ function MyMap() {
     familyId: familyContext === builderContext ? familyId : undefined,
     excludedFamilyIds: familyContext === builderContext ? excluded : [],
   });
-  const mission = selection.mission;
+  const personal = useFocusMission(
+    selection.mission,
+    interest || priority,
+    level,
+    screen === "build" && !!word && !selection.availableLevels.length,
+    {
+      priority,
+      where: place || interest || "anywhere",
+      kind: place ? "place" : interest ? "interest" : "anywhere",
+      activity: interest,
+      step: steps[0] || 1,
+    },
+  );
+  const availableLevels = selection.availableLevels.length
+    ? selection.availableLevels
+    : personal.availableLevels;
+  const mission =
+    selection.mission ||
+    selection.variants[availableLevels[0]] ||
+    personal.mission;
   if (
     screen === "build" &&
     selection.familyId &&
@@ -190,8 +219,7 @@ function MyMap() {
   }
   useEffect(() => {
     const ownerId = session?.user.id;
-    if (screen !== "build" || !mission || !selection.familyId || !ownerId)
-      return;
+    if (screen !== "build" || !mission || !ownerId) return;
     const entry = missionFeedbackEntry(
       mission,
       "shown",
@@ -220,16 +248,18 @@ function MyMap() {
   ]);
   const nextLevel = LEVELS.find(
     (candidate) =>
-      LEVELS.indexOf(candidate) > LEVELS.indexOf(level) &&
-      selection.availableLevels.includes(candidate),
+      LEVELS.indexOf(candidate) >
+        LEVELS.indexOf((mission?.level as Level) || level) &&
+      availableLevels.includes(candidate),
   );
-  const nextDay = shiftDay(today, 1);
   const reminder = data.entries.find(
     (entry) =>
       entry.kind === "preferences" &&
       entry.title === "Action reminder" &&
       entry.meta.status === "open" &&
-      entry.meta.reminder_day === nextDay &&
+      entry.meta.created_from === "build_action" &&
+      !!entry.meta.reminder_day &&
+      entry.meta.reminder_day <= today &&
       entry.meta.mission_id === mission?.id &&
       entry.meta.priority === priority &&
       (entry.meta.interest || "") === interest &&
@@ -243,20 +273,15 @@ function MyMap() {
     setExcluded([]);
     setNotice("");
   };
-  const startBuild = (entry?: Entry, chosenInterest?: string) => {
-    const title =
-      chosenInterest || (entry?.kind === "interest" ? entry.title : "");
-    const matchingPriority = title
-      ? MISSIONS.find(
-          (item) =>
-            item.interests.some((name) => norm(name) === norm(title)) &&
-            item.priorities.some((name) => priorityNames.includes(name)),
-        )?.priorities.find((name) => priorityNames.includes(name))
-      : undefined;
-    setPriorityChoice(
-      entry?.kind === "value" ? entry.title : matchingPriority || priority,
+  const startBuild = (entry?: Entry) => {
+    setOpenedPriority(entry?.kind === "value" ? priorityName(entry.title) : "");
+    setWordChoice(
+      entry?.kind === "value"
+        ? `priority:${priorityName(entry.title)}`
+        : entry?.kind === "interest"
+          ? `interest:${entry.title}`
+          : "",
     );
-    setInterestChoice(title);
     setPlaceChoice("");
     resetIdea();
     setSelected(null);
@@ -268,24 +293,8 @@ function MyMap() {
   if (buildRequest !== handledRequest) {
     setHandledRequest(buildRequest);
     if (buildRequest) {
-      const title = typeof params.interest === "string" ? params.interest : "";
-      setInterestChoice(title);
-      if (title) {
-        const availablePriorities = priorityOptions(data);
-        const found = MISSIONS.find((item) =>
-          item.interests.some((name) => norm(name) === norm(title)),
-        );
-        setPriorityChoice(
-          found?.priorities.find((name) =>
-            availablePriorities.includes(name),
-          ) || "",
-        );
-      }
-      setLevel("easy");
-      setFamilyId(undefined);
-      setFamilyContext("");
-      setExcluded([]);
-      setScreen("build");
+      startBuild();
+      if (params.interest) setWordChoice(`interest:${params.interest}`);
     }
   }
   useEffect(() => {
@@ -295,35 +304,17 @@ function MyMap() {
   const another = () =>
     action.run(async () => {
       const ownerId = session?.user.id;
-      if (!selection.familyId || !mission || !ownerId) return;
+      if (!mission || !ownerId) return;
       await putEntry(
         missionFeedbackEntry(mission, "passed", today, "build_action", ownerId),
       );
       if (live.current.owner !== ownerId) return;
-      const allPassed = [
-        ...(familyContext === builderContext ? excluded : []),
-        selection.familyId,
-      ];
-      const next = selectMission(data, {
-        priority,
-        interest,
-        place,
-        where: "anywhere",
-        kind: "anywhere",
-        level: "easy",
-        day: today,
-        now,
-        excludedFamilyIds: allPassed,
-      });
-      if (!next.mission) {
-        setNotice(
-          "No new ideas fit all three choices right now. Try another word on a wheel.",
-        );
-        return;
+      if (selection.familyId) {
+        setExcluded((previous) => [...previous, selection.familyId!]);
+        setFamilyId(undefined);
+      } else {
+        personal.exclude(mission.id);
       }
-      setExcluded(allPassed);
-      setFamilyContext(builderContext);
-      setFamilyId(next.familyId);
       setLevel("easy");
       setNotice("");
     });
@@ -345,7 +336,7 @@ function MyMap() {
         params: {
           missionId: mission.id,
           missionText: mission.mission_text,
-          missionLevel: level,
+          missionLevel: mission.level,
           missionType: mission.type,
           missionStep: String(mission.ladder_step),
           priority,
@@ -356,33 +347,31 @@ function MyMap() {
     });
   const saveReminder = () =>
     action.run(async () => {
-      if (!mission || reminder || !session?.user.id) return;
+      const ownerId = session?.user.id;
+      if (!mission || reminder || !ownerId) return;
       await putEntry(
-        missionFeedbackEntry(
-          mission,
-          "picked",
-          today,
-          "build_action",
-          session.user.id,
-        ),
+        missionFeedbackEntry(mission, "picked", today, "build_action", ownerId),
       );
+      if (live.current.owner !== ownerId) return;
       await putEntry(
         entryInput("preferences", "Action reminder", {
           body: mission.mission_text,
           source: "Chosen in Build an action",
           meta: {
-            reminder_day: nextDay,
+            reminder_day: today,
             mission_id: mission.id,
             priority,
             interest,
             place,
-            level,
+            level: mission.level as Level,
             status: "open",
             created_from: "build_action",
             mission_snapshot: mission,
           },
         }),
       );
+      if (live.current.owner === ownerId)
+        router.push({ pathname: "/", params: { showIdeas: "1" } });
     });
   const changeState = (state: string) =>
     action.run(async () => {
@@ -447,7 +436,11 @@ function MyMap() {
           />
         )
       }
-      contentStyle={{ gap: screen === "map" ? 12 : 18, paddingBottom: 32 }}
+      contentStyle={{
+        gap: screen === "map" ? 12 : 10,
+        ...(screen !== "map" && { paddingTop: 8 }),
+        paddingBottom: 32,
+      }}
     >
       {screen === "map" && (
         <>
@@ -653,92 +646,150 @@ function MyMap() {
               </Body>
             </View>
           </Tile>
-          {data.entries.some((entry) => entry.kind === "question" && !["answered", "stopped"].includes(entry.state)) && (
-            <TextButton label="Open Questions" onPress={() => router.push("/questions")} />
+          {data.entries.some(
+            (entry) =>
+              entry.kind === "question" &&
+              !["answered", "stopped"].includes(entry.state),
+          ) && (
+            <TextButton
+              label="Open Questions"
+              onPress={() => router.push("/questions")}
+            />
           )}
         </>
       )}
 
       {screen === "build" && (
         <>
-          <View style={{ gap: 0 }}>
-            <ScrollWheel
-              priority
-              label="Priority"
-              items={priorityNames.map((name) => ({ id: name, label: name }))}
-              value={priority}
-              onChange={(name) => {
-                if (name !== priority) {
-                  setPriorityChoice(name);
-                  resetIdea();
-                }
-              }}
-            />
-            <ScrollWheel
-              label="Interest"
-              items={[
-                { id: "", label: "any way" },
-                ...activeInterests.map((entry) => ({
-                  id: entry.title,
-                  label: entry.title,
-                })),
-              ]}
-              value={interest}
-              onChange={(name) => {
-                if (name !== interest) {
-                  setInterestChoice(name);
-                  resetIdea();
-                }
-              }}
-            />
-            <ScrollWheel
-              label="People or place"
-              items={[
-                { id: "", label: "anywhere" },
-                ...places.map((item) => ({
-                  id: item.label,
-                  label: item.label,
-                })),
-              ]}
-              value={place}
-              onChange={(name) => {
-                if (name !== place) {
-                  setPlaceChoice(name);
-                  resetIdea();
-                }
-              }}
-            />
-          </View>
-          <View
-            style={{
-              gap: 14,
-              borderTopWidth: 1,
-              borderColor: C.line,
-              paddingTop: 18,
+          <ScrollWheel
+            label="Choose one word"
+            hint="Spin to pick one thing. Chloe suggests a step."
+            items={words}
+            value={word?.id || ""}
+            onChange={(id) => {
+              setWordChoice(id);
+              resetIdea();
             }}
-          >
-            <Body style={{ fontSize: 13, color: C.muted }}>
-              {"Chloe's idea"}
-            </Body>
+          />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+            {[
+              ["who I'm becoming", C.gold],
+              ["what I'm growing", C.ink],
+            ].map(([label, color]) => (
+              <View
+                key={label}
+                style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                <View
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: color,
+                  }}
+                />
+                <Body style={{ fontSize: 13, color: C.muted }}>{label}</Body>
+              </View>
+            ))}
+          </View>
+          {places.length > 0 && (
+            <ScrollView
+              horizontal
+              accessibilityLabel="With whom"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {places.map((item) => {
+                const chosen = place === item.label;
+                const label =
+                  item.label === "for myself" ? "for me" : item.label;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected: chosen }}
+                    aria-pressed={chosen}
+                    onPress={() => {
+                      setPlaceChoice(chosen ? "" : item.label);
+                      resetIdea();
+                    }}
+                    style={{
+                      paddingHorizontal: 15,
+                      minHeight: 40,
+                      borderRadius: 22,
+                      justifyContent: "center",
+                      borderWidth: 1,
+                      borderColor: chosen ? C.ink : C.line,
+                      backgroundColor: chosen ? C.ink : C.white,
+                    }}
+                  >
+                    <Body
+                      style={{
+                        fontFamily: F.strong,
+                        fontSize: 14,
+                        color: chosen ? C.white : C.ink,
+                      }}
+                    >
+                      {label}
+                    </Body>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+          <View style={[s.card, { padding: 16, gap: 10 }]}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Body style={{ fontSize: 14, color: C.muted }}>
+                {"Chloe's idea"}
+              </Body>
+              {mission && (
+                <View
+                  style={{
+                    borderRadius: 16,
+                    paddingHorizontal: 10,
+                    paddingVertical: 3,
+                    backgroundColor: C.soft,
+                  }}
+                >
+                  <Body
+                    style={{
+                      color: C.gold,
+                      fontSize: 13,
+                      fontFamily: F.strong,
+                    }}
+                  >
+                    {mission.level === "easy"
+                      ? "Easy"
+                      : mission.level === "normal"
+                        ? "Normal"
+                        : "Stretch"}{" "}
+                    · {mission.minutes} min
+                  </Body>
+                </View>
+              )}
+            </View>
             <Body
-              style={{ fontFamily: F.strong, fontSize: 18, lineHeight: 27 }}
+              style={{ fontFamily: F.strong, fontSize: 18, lineHeight: 26 }}
             >
               {mission?.mission_text ||
-                "No library idea fits all three choices right now. Try any way, another place, or write your own focus."}
+                (word
+                  ? personal.error || "Chloe is finding a step…"
+                  : "Add a priority or an interest to your map to get an idea.")}
             </Body>
-            {!!mission && (
-              <Body style={{ color: C.muted, fontSize: 13 }}>
-                {mission.minutes} min ·{" "}
-                {level === "easy"
-                  ? "Easy"
-                  : level === "normal"
-                    ? "Normal"
-                    : "Stretch"}
-              </Body>
+            {!!personal.error && (
+              <TextButton label="Retry this idea" onPress={personal.retry} />
             )}
             <View style={{ flexDirection: "row", gap: 10 }}>
               <View style={{ flex: 1 }}>
                 <Button
+                  compact
                   secondary
                   icon={false}
                   label="Harder"
@@ -751,15 +802,16 @@ function MyMap() {
               </View>
               <View style={{ flex: 1 }}>
                 <Button
+                  compact
                   secondary
                   icon={false}
                   label="↻ Another idea"
-                  disabled={!mission}
+                  disabled={!mission || action.busy}
                   onPress={another}
                 />
               </View>
             </View>
-            {level !== "easy" && (
+            {level !== "easy" && availableLevels.includes("easy") && (
               <TextButton
                 label="Back to the easy version"
                 onPress={() => {
@@ -777,18 +829,18 @@ function MyMap() {
             )}
           </View>
           <Button
+            compact
             icon={false}
             label="Make it today's focus"
-            disabled={!mission}
+            disabled={!mission || action.busy}
             onPress={accept}
           />
           <Button
+            compact
             secondary
             icon={false}
             label={
-              reminder
-                ? "Added to the top of Today"
-                : "Remind me of this action"
+              reminder ? "Added to the top of Today" : "Add to the top of Today"
             }
             disabled={!mission || !!reminder}
             loading={action.busy}
@@ -808,7 +860,7 @@ function MyMap() {
           {growing ? (
             <>
               <ScrollWheel
-                priority
+                hint="Spin to one of your interests."
                 label="Your interests"
                 items={interests.map((entry) => ({
                   id: entry.id,
@@ -817,49 +869,65 @@ function MyMap() {
                 value={growing.id}
                 onChange={setGrowingChoice}
               />
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
-              >
-                <View style={{ gap: 7 }}>
-                  <View style={{ flexDirection: "row", gap: 5 }}>
-                    {[0, 1, 2, 3].map((index) => (
-                      <View
-                        key={index}
-                        style={{
-                          width: 7 + index * 2,
-                          height: 7 + index * 2,
-                          borderRadius: 10,
-                          alignSelf: "flex-end",
-                          backgroundColor:
-                            index <=
-                            [
-                              "Want to try",
-                              "From time to time",
-                              "Into it",
-                              "All in",
-                            ].indexOf(growingStage)
-                              ? C.gold
-                              : C.line,
-                        }}
-                      />
-                    ))}
+              <View style={[s.card, { padding: 16, gap: 10 }]}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <View style={{ gap: 7 }}>
+                    <View style={{ flexDirection: "row", gap: 5 }}>
+                      {[0, 1, 2, 3].map((index) => (
+                        <View
+                          key={index}
+                          style={{
+                            width: 7 + index * 2,
+                            height: 7 + index * 2,
+                            borderRadius: 10,
+                            alignSelf: "flex-end",
+                            backgroundColor:
+                              index <=
+                              [
+                                "Want to try",
+                                "From time to time",
+                                "Into it",
+                                "All in",
+                              ].indexOf(growingStage)
+                                ? C.gold
+                                : C.line,
+                          }}
+                        />
+                      ))}
+                    </View>
+                    <Body style={{ fontSize: 13, color: C.muted }}>
+                      {growingStage}
+                    </Body>
                   </View>
-                  <Body style={{ fontSize: 13, color: C.muted }}>
-                    {growingStage}
-                  </Body>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Change stage"
+                    onPress={() => openSelected(growing)}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: C.ink,
+                      borderRadius: 24,
+                      paddingHorizontal: 15,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Body style={{ fontFamily: F.strong, fontSize: 14 }}>
+                      Change stage
+                    </Body>
+                  </Pressable>
                 </View>
-                <TextButton
+                <Button
+                  compact
+                  icon={false}
                   label={
-                    growingStage === "On pause"
-                      ? "Bring it back"
-                      : "Next step →"
+                    growingStage === "On pause" ? "Bring it back" : "Next step"
                   }
-                  color={C.gold}
                   onPress={() =>
                     growingStage === "On pause"
                       ? openSelected(growing)
@@ -867,10 +935,6 @@ function MyMap() {
                   }
                 />
               </View>
-              <TextButton
-                label="Change this interest's stage"
-                onPress={() => openSelected(growing)}
-              />
             </>
           ) : (
             <>
@@ -879,6 +943,7 @@ function MyMap() {
             </>
           )}
           <Button
+            compact
             secondary
             icon={false}
             label="+ Add an interest"

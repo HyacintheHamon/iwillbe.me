@@ -2,8 +2,6 @@ import type { Level, Round2Mission } from "./round2";
 
 export const CHLOE_INTRO =
   "I'm Chloe. You do the living, I help you pick one thing a day and ask how it went.";
-export const AI_DISCLOSURE =
-  "Chloe uses AI. She can make mistakes and isn't a therapist.";
 export const FIRST_TODAY_OPENER =
   "You can type your own focus, or scroll for an idea. Pick one thing for today, and I'll ask how it went tonight.";
 

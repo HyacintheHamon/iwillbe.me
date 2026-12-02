@@ -14,7 +14,13 @@ export function useFocusMission(
   tag: string,
   level: Level,
   enabled = true,
-  context?: { priority?: string; where?: string; kind?: string },
+  context?: {
+    priority?: string;
+    where?: string;
+    kind?: string;
+    step?: number;
+    activity?: string;
+  },
 ) {
   const { session, data } = usePractice();
   const [generated, setGenerated] = useState<{
@@ -35,6 +41,8 @@ export function useFocusMission(
   const priority = context?.priority || "";
   const where = context?.where || "";
   const kind = context?.kind || "interest";
+  const step = context?.step || 1;
+  const activity = context?.activity || "";
   const moment = missionLocalMoment(data);
   const contextKey = JSON.stringify([
     owner,
@@ -42,6 +50,8 @@ export function useFocusMission(
     priority,
     where,
     kind,
+    activity,
+    step,
     moment.day,
     moment.hour < 12 ? "morning" : moment.hour < 17 ? "afternoon" : "evening",
     savedKidsAges(data).join(","),
@@ -84,7 +94,8 @@ export function useFocusMission(
         body: {
           action: "missions",
           interest: tag,
-          ladder_step: 1,
+          ladder_step: step,
+          activity,
           priority,
           where,
           kind,
@@ -126,6 +137,8 @@ export function useFocusMission(
     where,
     kind,
     exclusionKey,
+    step,
+    activity,
   ]);
   const rows = generated?.key === key ? generated.rows : [];
   const compatible = rows.filter(

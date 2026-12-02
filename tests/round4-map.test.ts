@@ -4,6 +4,8 @@ import { emptyPractice } from "../src/domain";
 import { entryInput, type Entry } from "../src/journey";
 import { INTEREST_LINKS } from "../src/round2";
 import {
+  actionWheelItems,
+  interestSteps,
   discoverInterests,
   discoveryHistory,
   discoveryTitles,
@@ -113,4 +115,42 @@ test("Growing wheel leads with Into it, then From time to time and Want to try, 
     growingInterests(practice).map((entry) => entry.title),
     ["hiking", "baking", "camping", "singing", "running"],
   );
+});
+
+test("action picker respects saved choice order, stages, seven slots and paused interests", () => {
+  const practice = emptyPractice();
+  practice.profile.values = [
+    "patient",
+    "kind",
+    "calm",
+    "curious",
+    "creative",
+    "brave",
+    "joyful",
+  ];
+  practice.entries = [
+    ...["healthy", ...practice.profile.values]
+      .reverse()
+      .map((title) => ({
+        ...interest(title),
+        kind: "value" as const,
+        state: "working_on",
+      })),
+    interest("exploring new places", "want_to_try"),
+    interest("reading", "on_pause"),
+    interest("cooking for friends", "from_time_to_time"),
+    interest("playing tennis", "into_it"),
+  ];
+  assert.deepEqual(
+    actionWheelItems(practice).map((x) => x.label),
+    [
+      ...practice.profile.values,
+      "playing tennis",
+      "cooking for friends",
+      "exploring new places",
+    ],
+  );
+  assert.equal(actionWheelItems(practice, "healthy")[6].label, "healthy");
+  assert.deepEqual(interestSteps("Into it"), [3, 4]);
+  assert.deepEqual(interestSteps("Want to try"), [1]);
 });

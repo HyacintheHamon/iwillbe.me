@@ -1,6 +1,56 @@
 import type { Practice } from "./domain";
 import { interestState, type Entry } from "./journey";
-import { INTEREST_LINKS, MISSIONS, norm } from "./round2";
+import { INTEREST_LINKS, MISSIONS, norm, priorityOptions } from "./round2";
+
+import { priorityName } from "./priorities";
+import { ONBOARDING_PRIORITY_COUNT } from "./one-minute-onboarding";
+
+export function actionWheelItems(practice: Practice, openedPriority = "") {
+  const active = priorityOptions(practice);
+  const hasMapPriorities = practice.entries.some(
+    (entry) => entry.kind === "value",
+  );
+  const saved = practice.profile.values
+    .map(priorityName)
+    .filter((name) => !hasMapPriorities || active.includes(name));
+  const priorities = [...new Set([...saved, ...active])].slice(
+    0,
+    ONBOARDING_PRIORITY_COUNT,
+  );
+  // A legacy or newly added priority opened from its detail card is still actionable.
+  if (active.includes(openedPriority) && !priorities.includes(openedPriority)) {
+    priorities[priorities.length - 1] = openedPriority;
+  }
+  return [
+    ...priorities.map((label) => ({
+      id: `priority:${label}`,
+      label,
+      priority: true,
+    })),
+    ...growingInterests(practice)
+      .filter((entry) => interestState(practice, entry) !== "On pause")
+      .map((entry) => ({
+        id: `interest:${entry.title}`,
+        label: entry.title,
+        priority: false,
+      })),
+  ];
+}
+
+export function interestSteps(stage: ReturnType<typeof interestState>) {
+  switch (stage) {
+    case "All in":
+      return [5];
+    case "Into it":
+      return [3, 4];
+    case "From time to time":
+      return [2];
+    case "Want to try":
+      return [1];
+    case "On pause":
+      return [];
+  }
+}
 
 export type DiscoveryIdea = {
   title: string;

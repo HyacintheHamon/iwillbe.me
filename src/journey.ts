@@ -394,7 +394,7 @@ export const PLANET_OPENERS: Record<Planet, readonly string[]> = {
   ],
   People: [
     "Is there someone you’ve been meaning to reach out to?",
-    "Who will you be today, and for whom?",
+    "Who will you be today?",
     "Who could use a little more of you today?",
   ],
   Causes: [

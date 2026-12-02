@@ -13,7 +13,9 @@ import { router } from "expo-router";
 import { ArrowLeftIcon } from "phosphor-react-native/src/icons/ArrowLeft";
 import { ArrowRightIcon } from "phosphor-react-native/src/icons/ArrowRight";
 import { Body, Button, C, Eyebrow, F, TextButton, Title } from "./ui";
-import { AI_DISCLOSURE, CHLOE_INTRO } from "./today-flow";
+import { CHLOE_INTRO } from "./today-flow";
+
+import { Wordmark } from "./brand-header";
 
 const slides = [
   {
@@ -43,11 +45,11 @@ function Example({ step }: { step: number }) {
     return (
       <View style={styles.example}>
         <Eyebrow style={styles.smallLabel}>A SMALL EXAMPLE</Eyebrow>
-        <Text style={styles.promise}>I will be present.</Text>
+        <Text style={styles.promise}>I will be a good friend.</Text>
         <View style={styles.rule} />
-        <Body>Call Mum after my morning coffee.</Body>
+        <Body>Call Matt during my evening commute.</Body>
         <Body style={styles.caption}>
-          One thing. Someone I love. A moment that’s mine.
+          One thing I truly care about. A moment I chose.
         </Body>
       </View>
     );
@@ -174,7 +176,7 @@ export function Landing() {
     <View style={styles.root}>
       <View style={[styles.header, wide && styles.desktopPadding]}>
         <View style={styles.brandRow}>
-          <Text style={styles.brand}>iwillbe.me</Text>
+          <Wordmark style={styles.brand} />
           <Text style={styles.beta}>BETA</Text>
         </View>
         <TextButton label="Sign in" onPress={signIn} />
@@ -223,9 +225,6 @@ export function Landing() {
               >
                 {slide.title}
               </Title>
-              {index === 0 && (
-                <Body style={styles.caption}>{AI_DISCLOSURE}</Body>
-              )}
               <Body style={styles.description}>{slide.body}</Body>
             </View>
             <View style={wide ? { flex: 1, maxWidth: 410 } : undefined}>
@@ -285,13 +284,12 @@ export function Landing() {
             wide && { flexDirection: "row", alignItems: "center" },
           ]}
         >
-          <View style={wide ? { width: 300 } : undefined}>
-            <Button label="Join the beta" onPress={join} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={wide ? { width: 300 } : { flex: 1 }}>
+              <Button label="Join the beta" onPress={join} />
+            </View>
+            <TextButton label="Privacy" onPress={() => router.push("/privacy")} />
           </View>
-          <Body style={styles.ctaNote}>
-            Your practice starts with one small step.
-          </Body>
-          <TextButton label="Privacy" onPress={() => router.push("/privacy")} />
         </View>
       </View>
     </View>
@@ -431,12 +429,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   ctaRow: { gap: 0 },
-  ctaNote: {
-    fontSize: 11,
-    lineHeight: 18,
-    textAlign: "center",
-    paddingHorizontal: 18,
-    paddingTop: 8,
-    flexShrink: 1,
-  },
 });

@@ -34,7 +34,8 @@ export type MissionSelectionOptions = {
   familyId?: string;
   /** Only a person explicitly requesting the same idea may bypass its 28-day cooldown. */
   allowRepeat?: boolean;
-  /** Independent Round 4 wheels. Explicit choices are never silently cleared. */
+  /** Explicit choices are never silently cleared. */
+  preferSolo?: boolean;
   interest?: string;
   place?: string;
   excludedFamilyIds?: readonly string[];
@@ -485,6 +486,17 @@ function chooseFamily(
       families = families.filter(([, rows]) =>
         rows.some((m) => m.level === "easy" && available(m)),
       );
+    if (options.preferSolo) {
+      const solo = families.filter(([, rows]) =>
+        rows.some(
+          (m) =>
+            available(m) &&
+            m.who_for.includes("self") &&
+            !m.places.some((p) => p.startsWith("with ")),
+        ),
+      );
+      if (solo.length) families = solo;
+    }
     const mainRank = (rows: Round2Mission[]) =>
       !priority ||
       priorityName(

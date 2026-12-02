@@ -6,6 +6,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { Wordmark } from "../src/brand-header";
 import { Redirect, router } from "expo-router";
 import * as Crypto from "expo-crypto";
 import { withAccount } from "../src/access-gate";
@@ -350,17 +351,7 @@ function Onboarding() {
       >
         {draft.step === 0 && (
           <>
-            <Text
-              accessibilityLabel="be.me"
-              style={{
-                fontFamily: F.bold,
-                fontSize: 28,
-                color: C.navy,
-                marginBottom: 10,
-              }}
-            >
-              be<Text style={{ color: C.gold }}>.</Text>me
-            </Text>
+            <Wordmark style={{ fontSize: 28, marginBottom: 10 }} />
             <Body style={{ color: C.muted, fontStyle: "italic" }}>
               Okay, let&apos;s start on a light note…
             </Body>
@@ -412,7 +403,7 @@ function Onboarding() {
             <Body style={{ color: C.muted }}>
               Choose the 7 that matter most to you right now.
             </Body>
-            <IWillBeLabel />
+            <Wordmark short style={{ fontSize: 28 }} />
             <View style={s.wrap}>
               {PRIORITY_WORDS.map(({ name }) => (
                 <Chip
@@ -468,7 +459,7 @@ function Onboarding() {
             <Body style={{ color: C.muted }}>
               Tap any. Add your own if it&apos;s missing.
             </Body>
-            <IWillBeLabel />
+            <Wordmark short style={{ fontSize: 28 }} />
             <View style={s.wrap}>
               {QUICK_PICKS.map(({ title }) => (
                 <Chip
@@ -606,13 +597,6 @@ function Onboarding() {
         />
       </View>
     </KeyboardAvoidingView>
-  );
-}
-function IWillBeLabel() {
-  return (
-    <Text style={{ fontFamily: F.bold, fontSize: 28, color: C.navy }}>
-      iwillbe<Text style={{ color: C.gold }}>.</Text>
-    </Text>
   );
 }
 const cardStyle = {

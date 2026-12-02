@@ -374,34 +374,40 @@
   function generatedMissions(input) {
     const tag = String(input.interest || "something that matters").slice(0, 80);
     const slug = tag.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    const priority = input.priority || "curious";
+    const priority = input.priority || "";
+    const step = input.ladder_step || 1;
+    const place = input.kind === "place" ? input.where : "";
+    const context = place ? " " + place : "";
+    const variation = (input.excluded_mission_ids || []).length;
+    const family = `QA-${slug}-${place.replace(/\W+/g, "-")}-${step}-${variation}`;
+
     const template =
       catalogue.missions.find(
         (row) => row.setting === "Home" && row.level === "easy",
       ) || catalogue.missions[0];
     const rows = ["easy", "normal", "stretch"].map((level, index) => ({
       ...template,
-      id: `QA-${slug}-1${"abc"[index]}`,
+      id: `${family}${"abc"[index]}`,
       user_id: owner,
-      family_id: `QA-${slug}-1`,
+      family_id: family,
       ladder: `QA-${slug}`,
-      ladder_step: 1,
+      ladder_step: step,
       level,
       size: ["5-minute", "Normal", "Stretch"][index],
       minutes: [5, 20, 45][index],
       type: "do",
       active: true,
       priorities: [priority],
-      interests: input.kind === "place" ? [] : [tag],
+      interests: input.activity || input.kind !== "place" ? [tag] : [],
       places: input.kind === "place" ? [input.where] : [],
       tags: [priority, tag],
       ages: [],
       setting: "Home",
       theme: "",
       mission_text: [
-        `Take five minutes at home to choose one small way to explore ${tag}.`,
-        `Spend twenty minutes at home trying your first small ${tag} idea.`,
-        `Set aside forty-five minutes at home to build on the same ${tag} idea.`,
+        `Take five minutes at home to choose one small way to explore ${tag}${context}.`,
+        `Spend twenty minutes at home trying your first small ${tag} idea${context}.`,
+        `Set aside forty-five minutes at home to build on the same ${tag} idea${context}.`,
       ][index],
       first_step: "Choose one thing you already have at home and start there.",
       safety_note: "",

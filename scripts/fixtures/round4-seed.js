@@ -1,5 +1,10 @@
 // Fictional local-only additions, called by the inherited offline QA transport.
 window.__ROUND4_QA_SEED__ = ({ db, entry, now, uuid, owner, scenario }) => {
+  if (scenario === "morning") db.journey_entries.push(
+    entry("interest", "playing tennis", "into_it"),
+    entry("interest", "exploring new places", "want_to_try"),
+    entry("interest", "taking photographs", "on_pause"),
+  );
   const focus = (day) => ({
     id: uuid(),
     user_id: owner,

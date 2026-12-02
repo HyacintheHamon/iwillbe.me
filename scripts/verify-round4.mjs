@@ -78,7 +78,7 @@ try {
   const morning = await setup();
   await expect(
     morning.page.getByRole("heading", {
-      name: "Who will you be today, and for whom?",
+      name: "Who will you be today?",
       exact: true,
     }),
   ).toBeVisible();
@@ -155,37 +155,113 @@ try {
     fullPage: true,
   });
   await map.button("Build an action").click();
-  for (const name of ["Priority", "Interest", "People or place"])
-    await expect(map.page.getByLabel(name, { exact: true })).toBeVisible();
-  await expect(map.page.getByTestId("wheel-page-scroll-margin")).toHaveCount(3);
-  const wheelHeights = await Promise.all(
-    ["Priority", "Interest", "People or place"].map((name) =>
-      map.page
-        .getByLabel(name, { exact: true })
-        .evaluate((element) => element.getBoundingClientRect().height),
-    ),
-  );
-  assert.deepEqual(wheelHeights, [230, 170, 170], "Wheels show five word rows");
-  await expect(map.button("Make it today's focus")).toBeEnabled();
-  await map.button("Remind me of this action").click();
-  await expect(map.button("Added to the top of Today")).toBeVisible();
+  await map.page.screenshot({
+    path: "test-results/round4-ui/build-action.png",
+  });
+  const word = (name) => map.button("Choose one word: " + name);
+  const chosen = (name) =>
+    map.page.getByRole("button", {
+      name: "Choose one word: " + name,
+      pressed: true,
+      exact: true,
+    });
+  await expect(
+    map.page.getByLabel("Choose one word", { exact: true }),
+  ).toHaveCount(1);
+  await expect(word("taking photographs")).toHaveCount(0);
+  const shownIds = async () =>
+    (await map.state()).journey_entries
+      .filter(
+        (row) =>
+          row.entry.title === "Mission feedback" &&
+          row.entry.source === "build_action" &&
+          row.entry.meta.outcome === "shown",
+      )
+      .map((row) => row.entry.meta.mission_id);
+  await expect.poll(shownIds).not.toEqual([]);
+  const initial = await shownIds();
+  await map.button("↻ Another idea").click();
+  await expect
+    .poll(
+      async () =>
+        (await shownIds()).filter((id) => !initial.includes(id)).length,
+    )
+    .toBeGreaterThan(0);
+  await word("playing tennis").click();
+  await expect(chosen("playing tennis")).toHaveCount(1);
+  await expect(
+    map.page.getByText(/Take five minutes .*playing tennis\.$/),
+  ).toBeVisible();
+  await map.button("with my kids").click();
+  await expect(
+    map.page.getByText(/Take five minutes .*playing tennis with my kids\.$/),
+  ).toBeVisible();
+  await map.button("with my kids").click();
+  await expect(
+    map.page.getByText(/Take five minutes .*playing tennis\.$/),
+  ).toBeVisible();
+  await map.button("with my kids").click();
+  await map.button("Harder").click();
+  await expect(
+    map.page.getByText(/twenty minutes .*playing tennis idea with my kids/),
+  ).toBeVisible();
+  await map.button("Add to the top of Today").click();
+  const first = map.page.getByRole("button", { name: /^Use idea:/ }).first();
+  await expect(first).toContainText("Your reminder · playing tennis");
   const reminder = (await map.state()).journey_entries.find(
     (row) => row.entry.title === "Action reminder",
   );
-  assert.ok(reminder);
-  assert.equal(reminder.entry.meta.reminder_day, "2026-11-27");
-  assert.equal(
-    (await map.state()).intentions.length,
-    0,
-    "A reminder is not a scheduled focus",
-  );
+  assert.equal(reminder.entry.meta.reminder_day, "2026-11-26");
+  assert.equal(reminder.entry.meta.priority, "");
+  assert.equal(reminder.entry.meta.mission_snapshot.ladder_step, 3);
+  assert.equal((await map.state()).intentions.length, 0);
   await map.advance("2026-11-27T14:00:00Z");
-  await expect(
-    map.page.getByRole("button", { name: /^Use idea:/ }).first(),
-  ).toHaveAccessibleName(`Use idea: ${reminder.entry.body}`);
+  await expect(first).toHaveAccessibleName(`Use idea: ${reminder.entry.body}`);
+  await map.button("Let it go").first().click();
+  await expect(first).not.toContainText("Your reminder · playing tennis");
+  await map.go("/galaxy");
+  await map.page.setViewportSize({ width: 320, height: 568 });
+  await map.button("What I'm growing").click();
+  await map.button("Your interests: exploring new places").click();
+  const checkFit = async (locator) => {
+    const fits = await locator.evaluate((element) => {
+      const text = element.lastElementChild,
+        range = document.createRange();
+      range.selectNodeContents(text);
+      const b = element.getBoundingClientRect();
+      return Array.from(range.getClientRects()).every(
+        (r) =>
+          r.left >= b.left - 1 &&
+          r.right <= b.right + 1 &&
+          r.top >= b.top - 1 &&
+          r.bottom <= b.bottom + 1,
+      );
+    });
+    assert.ok(fits, "The complete selected label must fit inside its row");
+  };
+  await checkFit(
+    map.page.getByRole("button", {
+      name: "Your interests: exploring new places",
+      pressed: true,
+    }),
+  );
+  await map.button("Next step").click();
+  await expect(chosen("exploring new places")).toBeVisible();
+  await checkFit(chosen("exploring new places"));
   await assertNoOverflow(map.page);
+  await map.button("Make it today's focus").click();
+  await expect(
+    map.page.getByText("When will you do it?", { exact: true }),
+  ).toBeVisible();
+  await map.button("lunch").click();
+  await expect(map.page.getByTestId("today-focus-card")).toContainText("lunch");
+  const focus = (await map.state()).intentions.find(
+    (item) => item.day === "2026-11-27",
+  );
+  assert.equal(focus.interest, "exploring new places");
+  assert.equal(focus.mission_step, 1);
   console.log(
-    "PASS illustrated My map tiles, three five-row wheels, and next-day reminder at the top of Today",
+    "PASS activity-only wheel, contextual pill, stage, persistent same-day reminder, long labels and focus handoff",
   );
   await map.context.close();
 
