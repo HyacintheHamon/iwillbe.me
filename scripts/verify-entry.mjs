@@ -28,6 +28,16 @@ try {
     await expect(
       page.getByRole("heading", { name: "Show up for what matters." }),
     ).toBeVisible();
+    await expect(page.getByLabel("iwillbe.me", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Call Matt during my evening commute."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("One thing I truly care about. A moment I chose."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Chloe uses AI|Your practice starts with one small step/),
+    ).toHaveCount(0);
     for (const [label, title] of [
       ["Page 2: choose, then go live", "One intention. A real day."],
       ["Page 3: make room for possibility", "Find what feels like you."],
@@ -53,6 +63,12 @@ try {
       page.getByRole("heading", { name: "Create your account.", exact: true }),
     ).toBeVisible();
     await expect(
+      page.getByText("Your answers save here, so you can pick up anytime."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Chloe is AI.*Anthropic.*export or delete it anytime/),
+    ).toBeVisible();
+    await expect(
       page.getByRole("button", { name: "Send me a sign-in link", exact: true }),
     ).toBeDisabled();
     await expect(
@@ -62,20 +78,17 @@ try {
       }),
     ).toHaveCount(0);
     await page
-      .getByRole("button", { name: "Read the privacy note", exact: true })
+      .getByRole("button", { name: "Privacy note", exact: true })
       .click();
     await expect(
       page.getByRole("heading", { name: "Your own space.", exact: true }),
     ).toBeVisible();
   }
-  for (const path of [
-    "/onboarding",
-    "/ritual",
-    "/reflect",
-    "/galaxy",
-    "/chloe",
-    "/why",
-  ]) {
+  await page.goto(base + "/ritual");
+  await expect(
+    page.getByRole("heading", { name: "Show up for what matters." }),
+  ).toBeVisible();
+  for (const path of ["/onboarding", "/reflect", "/galaxy", "/chloe", "/why"]) {
     await page.goto(base + path);
     await expect(
       page.getByRole("textbox", { name: "EMAIL", exact: true }),

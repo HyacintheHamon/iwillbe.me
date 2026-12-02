@@ -91,6 +91,7 @@ export function Button({
   disabled = false,
   icon = false,
   commitPulse = false,
+  compact = false,
 }: {
   label: string;
   onPress: () => void;
@@ -99,6 +100,7 @@ export function Button({
   disabled?: boolean;
   icon?: boolean;
   commitPulse?: boolean;
+  compact?: boolean;
 }) {
   const [scale] = React.useState(() => new Animated.Value(1));
   useEffect(() => {
@@ -136,6 +138,11 @@ export function Button({
         style={({ pressed }) => [
           s.button,
           secondary && s.secondary,
+          compact && {
+            minHeight: 44,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+          },
           { opacity: disabled || loading ? 0.6 : pressed ? 0.82 : 1 },
         ]}
       >
@@ -143,7 +150,13 @@ export function Button({
           <ActivityIndicator color={secondary ? C.navy : C.paper} />
         ) : (
           <>
-            <Text style={[s.buttonText, secondary && { color: C.navy }]}>
+            <Text
+              style={[
+                s.buttonText,
+                compact && { fontSize: 15, fontFamily: F.strong },
+                secondary && { color: C.navy },
+              ]}
+            >
               {label}
             </Text>
             {icon && (

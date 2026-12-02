@@ -11,7 +11,6 @@ import {
   safeDestination,
 } from "../src/auth-intent";
 import { usePractice } from "../src/practice";
-import { AI_DISCLOSURE } from "../src/today-flow";
 import {
   Body,
   Button,
@@ -163,22 +162,18 @@ export default function Account() {
             {intent.reason === "chloe"
               ? "Chloe needs an account to use your saved priorities and reflections. Messages are processed by our AI provider. We’ll bring you back to your conversation."
               : joining
-                ? "First, your own space. Then four quick steps to start your map. Your answers will save to your account."
+                ? "Your answers save here, so you can pick up anytime."
                 : "Enter your email to return to your practice. New here? The same link can create your account."}
           </Body>
           <View style={s.card}>
             <Eyebrow>Before you start</Eyebrow>
             <Body style={{ fontSize: 13, lineHeight: 20 }}>
-              Your reflections are private to your account. When you talk to
-              Chloe, Anthropic processes your messages and relevant saved
-              context to write a reply. You can delete your practice from
-              Settings.
-            </Body>
-            <Body style={{ fontSize: 13, lineHeight: 20 }}>
-              {AI_DISCLOSURE}
+              Chloe is AI. She can make mistakes and isn&apos;t a therapist or emergency
+              service. To reply, she sends your messages to Anthropic. Your space is
+              private, and you can export or delete it anytime.
             </Body>
             <TextButton
-              label="Read the privacy note"
+              label="Privacy note"
               onPress={() => router.push("/privacy")}
             />
           </View>

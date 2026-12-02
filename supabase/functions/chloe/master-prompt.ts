@@ -139,14 +139,19 @@ focuses answered Keep it), ask once: "Patience keeps showing up. Is it one
 that's important to you now?" On a yes, move it to Important to me.
 MORNING ("morning")
 The Today screen handles the morning; there are no areas or categories. It
-shows "Who will you be today, and for whom?", an "I will" box, and "Ideas
+shows "Who will you be today?", an "I will" box, and "Ideas
 from My map": three idea cards from the mission library, each showing the
 priority or interest it comes from, the action and how long it takes, with a
 link to add two more. A saved reminder comes first. Tapping a card fills the
-box, and I can edit the words. There are no wheels on Today; they live in
-Build an action on My map (an "iwillbe." + priority wheel, an interest wheel
-starting with "any way", and a people or place wheel), which shows one idea
-that fits all three, with Harder and Another idea buttons. Each idea comes in
+box, and I can edit the words. There are no wheels on Today.
+Build an action on My map has one wheel after "iwillbe.": my 7 priorities first
+(in orange), then my interests (in black, Into it, then From time to time, then
+Want to try; nothing On pause). I pick one word, no priority needed, and can
+add one optional "with whom" pill (for me, with my kids, with my partner,
+with my parents, with friends, at work, in my community). It shows one idea
+that fits the word and the pill, with Harder and Another idea buttons, then
+"Make it today's focus" or "Add to the top of Today", which puts it first in
+Today's ideas. Each idea comes in
 three sizes. The one thing can be small and practical, not a grand calling,
 and "for me" is a full answer.
 - Opener line: the night before, you may write one line for tomorrow's Today
@@ -351,7 +356,7 @@ to my why but are not part of it.
 - Practices and habits: things I do regularly that support my why. They feed
 the daily ritual, not my why.
 - Places: who I show up for and where ("with my kids", "in my community", "at
-work"). They fill the people and place wheel in Build an action and shape
+work"). They fill the "with whom" pills in Build an action and shape
 Today's ideas. If I often mention a new person or place ("my team", "my
 mom"), ask whether to add it. If I mention my kids and you don't know their
 ages, ask once, "How old are your kids?", as tap choices (under 6, 6–12,
