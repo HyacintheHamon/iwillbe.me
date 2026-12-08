@@ -1,3 +1,4 @@
+import { placeLabel } from "../supabase/functions/_shared/places";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { supabase } from "./supabase";
@@ -51,7 +52,12 @@ export function useRound2() {
       return;
     }
     setLoadedOwner(owner);
-    setPlaces(results[0].data || []);
+    setPlaces(
+      (results[0].data || []).map((place) => ({
+        ...place,
+        label: placeLabel(place.label),
+      })),
+    );
     setSomeday(results[1].data || []);
     setMoments(results[2].data || []);
     setSummaries(results[3].data || []);
@@ -63,7 +69,13 @@ export function useRound2() {
       void refresh();
     }, [refresh]),
   );
-  const addPlace = async (label: string) => {
+  const addPlace = async (input: string) => {
+    const label = placeLabel(input);
+    if (!label) throw new Error("Enter a person or place.");
+    const existing = places.find(
+      (place) => place.label.toLowerCase() === label.toLowerCase(),
+    );
+    if (existing) return existing;
     const result = await supabase
       .from("places")
       .upsert(

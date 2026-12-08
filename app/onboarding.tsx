@@ -1,9 +1,9 @@
+import { placeKey } from "../supabase/functions/_shared/places";
 import React, { useEffect, useRef } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Text,
   View,
 } from "react-native";
 import { Wordmark } from "../src/brand-header";
@@ -193,7 +193,7 @@ function Onboarding() {
     for (const label of people) {
       if (
         existingPlaces.some(
-          (place) => place.label.toLowerCase() === label.toLowerCase(),
+          (place) => placeKey(place.label) === placeKey(label),
         )
       )
         continue;
@@ -215,7 +215,7 @@ function Onboarding() {
       assertOwner();
     }
     for (const [label, id] of Object.entries(createdPlaceIds)) {
-      if (people.some((person) => person.toLowerCase() === label.toLowerCase()))
+      if (people.some((person) => placeKey(person) === placeKey(label)))
         continue;
       const removed = await supabase
         .from("places")
@@ -492,19 +492,21 @@ function Onboarding() {
             </Title>
             <Body style={{ color: C.muted }}>Pick all that apply.</Body>
             <View style={s.wrap}>
-              {ONBOARDING_PEOPLE.map(([label, place]) => (
+              {ONBOARDING_PEOPLE.map((place) => (
                 <Chip
                   key={place}
-                  label={label}
-                  selected={draft.who.includes(place)}
+                  label={place}
+                  selected={draft.who.map(placeKey).includes(place)}
                   disabled={action.busy}
                   onPress={() =>
-                    update({ who: toggleOnboardingPick(draft.who, place) })
+                    update({
+                      who: toggleOnboardingPick(draft.who.map(placeKey), place),
+                    })
                   }
                 />
               ))}
             </View>
-            {draft.who.includes("with my kids") && (
+            {draft.who.map(placeKey).includes("my kids") && (
               <View style={cardStyle}>
                 <Body style={{ fontFamily: F.strong, color: C.gold }}>
                   Chloe

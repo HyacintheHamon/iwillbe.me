@@ -400,7 +400,7 @@ function Settings() {
                       timezone,
                     });
                     setReminderRevision(savedProfile.revision ?? 0);
-                    downloadReminderCalendar(morning, evening, timezone);
+                    await downloadReminderCalendar(morning, evening, timezone);
                   },
                   "Open the downloaded file in your calendar and accept the reminders. Enable calendar notifications to receive them.",
                 )
@@ -445,6 +445,19 @@ function Settings() {
                     await scheduleReminders(morning, evening, data);
                   },
                   "Your reminders are set on this phone.",
+                )
+              }
+            />
+            <Button
+              secondary
+              label="Download my calendar reminders"
+              disabled={!!busy}
+              onPress={() =>
+                run(
+                  "reminders",
+                  () =>
+                    downloadReminderCalendar(morning, evening, phoneTimeZone()),
+                  "Open the file in your calendar to accept the reminders.",
                 )
               }
             />

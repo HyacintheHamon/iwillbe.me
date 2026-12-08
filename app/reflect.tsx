@@ -1,5 +1,7 @@
+import { BrandHeader } from "../src/brand-header";
+import { placeKey, placePhrase } from "../supabase/functions/_shared/places";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { LightbulbIcon } from "phosphor-react-native/src/icons/Lightbulb";
 import { LightningIcon } from "phosphor-react-native/src/icons/Lightning";
@@ -58,7 +60,7 @@ import {
   s,
 } from "../src/ui";
 
-function Reflect() {
+export function NightCheckin({ home = false }: { home?: boolean }) {
   const { data } = usePractice();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const today = useToday();
@@ -86,6 +88,7 @@ function Reflect() {
   return (
     <NightForm
       key={intention ? `${intention.id}:${focusKey(intention)}` : today}
+      home={home}
       intention={intention}
       today={today}
     />
@@ -93,9 +96,11 @@ function Reflect() {
 }
 
 function NightForm({
+  home,
   intention,
   today,
 }: {
+  home: boolean;
   intention?: Intention;
   today: string;
 }) {
@@ -319,7 +324,10 @@ function NightForm({
                 )
                   ? intention.interest
                   : "",
-                place: plan.mission?.places.includes(intention.place || "")
+                place: plan.mission?.places.some(
+                  (label) =>
+                    placeKey(label) === placeKey(intention.place || ""),
+                )
                   ? intention.place
                   : "",
                 level: "easy",
@@ -432,7 +440,10 @@ function NightForm({
                 : ""
               : intention.interest || "",
             place: chosenMission
-              ? chosenMission.places.includes(intention.place || "")
+              ? chosenMission.places.some(
+                  (label) =>
+                    placeKey(label) === placeKey(intention.place || ""),
+                )
                 ? intention.place
                 : ""
               : intention.place || "",
@@ -456,7 +467,9 @@ function NightForm({
   return (
     <Page
       key={done ? "goodnight" : "night"}
-      header={<TopBar title={done ? "Goodnight" : "Night"} />}
+      header={
+        home ? <BrandHeader /> : <TopBar title={done ? "Goodnight" : "Night"} />
+      }
       contentStyle={{ gap: 22, paddingBottom: 40 }}
     >
       {done ? (
@@ -525,10 +538,27 @@ function NightForm({
             )}
           <NightThought reflection={skipped ? "" : draft.note} />
           <Notice text={action.error} tone="error" />
+          {!quietNight && (!intention || intention.day === today) && (
+            <Button
+              secondary
+              label="Set tomorrow's focus"
+              onPress={() =>
+                router.push({
+                  pathname: "/",
+                  params: { planFor: shiftDay(today, 1) },
+                })
+              }
+            />
+          )}
           <Button label="Goodnight" onPress={() => router.replace("/")} />
         </>
       ) : (
         <>
+          {home && (
+            <Title>
+              How did <Text style={{ color: C.gold }}>today</Text> go?
+            </Title>
+          )}
           {intention ? (
             <View style={{ gap: 6 }}>
               <Body style={{ color: C.muted, fontSize: 14 }}>
@@ -536,7 +566,7 @@ function NightForm({
               </Body>
               {!!intention.when_context && (
                 <Body style={{ color: C.muted, fontSize: 13 }}>
-                  {[intention.when_context, intention.place]
+                  {[intention.when_context, placePhrase(intention.place || "")]
                     .filter(Boolean)
                     .join(" · ")}
                 </Body>
@@ -821,4 +851,6 @@ function NightForm({
   );
 }
 
-export default withAccount(Reflect);
+export default withAccount(function Reflect() {
+  return <NightCheckin />;
+});

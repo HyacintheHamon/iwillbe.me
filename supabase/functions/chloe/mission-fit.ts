@@ -1,3 +1,4 @@
+import { placeKey } from "../_shared/places.ts";
 import type { Mission } from "../_shared/missions.ts";
 import { missionTag } from "../_shared/missions.ts";
 import { localContextDay } from "./prompt.ts";
@@ -61,7 +62,7 @@ export function missionFitsSavedContext(
     return false;
   if (
     moment.kind === "place" &&
-    !mission.places?.some((place) => missionTag(place) === moment.where)
+    !mission.places?.some((place) => placeKey(place) === placeKey(moment.where))
   )
     return false;
   if (
@@ -80,7 +81,7 @@ export function missionFitsSavedContext(
     moment.ages.length === 1 &&
     moment.ages[0] === "adults" &&
     !mission.ages?.length &&
-    mission.places?.some((place) => missionTag(place) === "with my kids")
+    mission.places?.some((place) => placeKey(place) === "my kids")
   )
     return false;
   const text = `${mission.mission_text} ${mission.first_step}`.toLowerCase();
@@ -112,7 +113,7 @@ export function missionFitsSavedContext(
   )
     return false;
   if (
-    moment.where === "with my kids" &&
+    placeKey(moment.where) === "my kids" &&
     !moment.ages.includes("teens") &&
     !moment.ages.includes("adults") &&
     /\b(résumé|resume|internship|college|teenager|teen|job application)\b/.test(

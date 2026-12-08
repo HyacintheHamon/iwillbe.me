@@ -27,8 +27,8 @@ const followup = (key: string, day: string, status = "answered") => ({
   meta: { followup_key: key, asked_day: day, followup_status: status },
 });
 
-test("Chloe uses the full November 26 prompt and explicitly separates app-owned onboarding", () => {
-  assert.equal(PROMPT_VERSION, "chloe-2026-11-29-round4-corrections");
+test("Chloe uses the full December 7 prompt and explicitly separates app-owned onboarding", () => {
+  assert.equal(PROMPT_VERSION, "chloe-2026-12-07-round5");
   assert.match(MASTER_PROMPT, /first session takes about one minute/);
   assert.match(MASTER_PROMPT, /pick exactly 7/);
   assert.match(MASTER_PROMPT, /all 7 save as Working on/);

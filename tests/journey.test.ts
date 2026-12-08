@@ -175,7 +175,7 @@ test("a deferred or stopped All in question is not immediately replaced by a par
   p.entries[0].meta = {};
   assert.equal(
     availableQuestion(p, questions, "2026-11-01", "night:2026-11-01", true),
-    questions[0],
+    "",
   );
 });
 

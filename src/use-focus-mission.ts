@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { placePhrase } from "../supabase/functions/_shared/places";
 import { supabase } from "./supabase";
 import { usePractice } from "./practice";
 import {
@@ -39,8 +40,9 @@ export function useFocusMission(
   const owner = session?.user.id;
   const hasLibrary = !!library;
   const priority = context?.priority || "";
-  const where = context?.where || "";
   const kind = context?.kind || "interest";
+  const where =
+    kind === "place" ? placePhrase(context?.where || "") : context?.where || "";
   const step = context?.step || 1;
   const activity = context?.activity || "";
   const moment = missionLocalMoment(data);

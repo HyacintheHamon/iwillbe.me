@@ -1,3 +1,4 @@
+import { placePhrase } from "../supabase/functions/_shared/places";
 import { useEffect, useState } from "react";
 import { usePractice } from "./practice";
 import { supabase } from "./supabase";
@@ -127,7 +128,7 @@ export async function requestAlternativeMissionFamily(input: {
       interest: input.tag,
       ladder_step: input.step,
       priority: input.priority,
-      where: input.where,
+      where: input.kind === "place" ? placePhrase(input.where) : input.where,
       kind: input.kind,
       excluded_mission_ids: [...new Set(input.excludedMissionIds)],
     },

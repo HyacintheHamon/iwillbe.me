@@ -18,6 +18,16 @@ test("calendar reminders start in the profile's day and keep morning/night separ
   assert.match(calendar, /DTSTART;TZID=America\/New_York:20261026T203000/);
   assert.equal((calendar.match(/RRULE:FREQ=DAILY/g) || []).length, 2);
   assert.equal((calendar.match(/BEGIN:VALARM/g) || []).length, 2);
+  assert.match(calendar, /SUMMARY:Pick today's one thing/);
+  assert.ok(
+    calendar.includes(
+      "DESCRIPTION:A few minutes to choose one action\\, then back to your day. Change or remove this recurring reminder in your calendar.",
+    ),
+  );
+  assert.deepEqual(calendar.match(/^TRIGGER[^\r]+/gm), [
+    "TRIGGER;RELATED=START:PT0S",
+    "TRIGGER;RELATED=START:PT0S",
+  ]);
   assert.match(calendar, /URL:https:\/\/iwillbe-me.vercel.app\/reflect/);
   assert.doesNotMatch(calendar, /UNTIL=|COUNT=/);
 });

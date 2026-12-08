@@ -3,7 +3,13 @@ import { View } from "react-native";
 import { usePractice } from "./practice";
 import { useAction } from "./use-action";
 import { useDraft, draftKey } from "./drafts";
-import { entryInput, REVIEW_QUESTIONS, type EntryInput } from "./journey";
+import {
+  entryInput,
+  REVIEW_QUESTIONS,
+  type EntryInput,
+  type Entry,
+} from "./journey";
+import { GrowingInput } from "./growing-input";
 import { PRIORITY_WORDS, priorityName } from "./priorities";
 import { strengthMatches } from "./round2";
 import { supabase } from "./supabase";
@@ -34,10 +40,12 @@ import {
 /** The first two Sunday reviews replace their usual why question. */
 export function SundayOnboarding({
   phase,
+  revisit,
   day,
   onDone,
 }: {
   phase: 1 | 2;
+  revisit?: Entry;
   day: string;
   onDone: () => void;
 }) {
@@ -49,7 +57,10 @@ export function SundayOnboarding({
   }, [data]);
   const steps = SUNDAY_ONBOARDING_STEPS[phase];
   const { draft, update, clear, ready, draftError } = useDraft(
-    draftKey(`onboarding.sunday.${phase}`, session?.user.id),
+    draftKey(
+      revisit ? `question.sunday.${revisit.id}` : `onboarding.sunday.${phase}`,
+      session?.user.id,
+    ),
     {
       cursor: 0,
       baselineIndex: 0,
@@ -63,7 +74,9 @@ export function SundayOnboarding({
       customInterest: "",
     },
   );
-  const kind = steps[draft.cursor];
+  const kind = revisit
+    ? revisit.meta.followup_key!.split(":")[2]
+    : steps[draft.cursor];
   const question =
     kind === "childhood"
       ? CHILDHOOD_QUESTION
@@ -125,7 +138,15 @@ export function SundayOnboarding({
         skipped ? "skipped" : "answered",
       ),
     );
-    if (draft.cursor >= steps.length - 1) {
+    if (revisit) {
+      await putEntry({
+        ...revisit,
+        state: "answered",
+        body: draft.text.trim(),
+      });
+      await clear();
+      onDone();
+    } else if (draft.cursor >= steps.length - 1) {
       await finish();
     } else
       update({
@@ -301,7 +322,7 @@ export function SundayOnboarding({
   // crash happened between the final answer and the phase marker, finish that
   // write without asking any answered question again.
   useEffect(() => {
-    if (!ready || action.busy || action.error) return;
+    if (revisit || !ready || action.busy || action.error) return;
     if (sundayOnboardingCompletion(data, phase)) {
       void action.run(finish);
       return;
@@ -320,9 +341,19 @@ export function SundayOnboarding({
         selectedInterests: [],
         customInterest: "",
       });
-  }, [ready, action, data, draft.cursor, steps, phase, finish, update]);
+  }, [
+    ready,
+    action,
+    data,
+    draft.cursor,
+    steps,
+    phase,
+    finish,
+    update,
+    revisit,
+  ]);
   if (!ready) return null;
-  if (sundayOnboardingCompletion(data, phase))
+  if (!revisit && sundayOnboardingCompletion(data, phase))
     return (
       <Page header={<TopBar title="Sunday review" />}>
         <Title>Your answers are saved.</Title>
@@ -334,8 +365,8 @@ export function SundayOnboarding({
         <Notice text={action.error || draftError} tone="error" />
       </Page>
     );
-  return (
-    <Page header={<TopBar title="Sunday review" />}>
+  const form = (
+    <>
       {kind === "baseline" ? (
         <>
           <Title>A starting point</Title>
@@ -450,17 +481,22 @@ export function SundayOnboarding({
         </>
       ) : (
         <>
-          <Title>A little more of your map</Title>
-          <Body>{question}</Body>
-          <Field
-            label="In your words"
-            multiline
+          {!revisit && (
+            <>
+              <Title>A little more of your map</Title>
+              <Body>{question}</Body>
+            </>
+          )}
+          <GrowingInput
+            accessibilityLabel="In your words"
+            placeholder="In your words"
+            style={s.input}
             value={draft.text}
             onChangeText={(text) => update({ text })}
             maxLength={2000}
           />
           <Button
-            label="Next"
+            label={revisit ? "Save" : "Next"}
             disabled={!draft.text.trim()}
             loading={action.busy}
             onPress={propose}
@@ -472,14 +508,21 @@ export function SundayOnboarding({
               onPress={() => action.run(() => advance())}
             />
           )}
-          <TextButton
-            label="Skip for now"
-            disabled={action.busy}
-            onPress={() => action.run(() => advance(true))}
-          />
+          {!revisit && (
+            <TextButton
+              label="Skip for now"
+              disabled={action.busy}
+              onPress={() => action.run(() => advance(true))}
+            />
+          )}
         </>
       )}
       <Notice text={action.error || draftError} tone="error" />
-    </Page>
+    </>
+  );
+  return revisit ? (
+    form
+  ) : (
+    <Page header={<TopBar title="Sunday review" />}>{form}</Page>
   );
 }

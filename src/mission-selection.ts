@@ -1,3 +1,4 @@
+import { placeKey } from "../supabase/functions/_shared/places";
 import type { Practice } from "./domain";
 import type { FocusType, Level, Round2Mission, Someday } from "./round2";
 import { priorityName } from "./priorities";
@@ -164,7 +165,7 @@ function unavailableAt(
     ages.length === 1 &&
     ages[0] === "adults" &&
     !mission.ages?.length &&
-    mission.places.some((place) => normalise(place) === "with my kids")
+    mission.places.some((place) => placeKey(place) === "my kids")
   )
     return "Choose a step for grown kids.";
   if (mission.ages?.length && !mission.ages.some((age) => ages.includes(age)))
@@ -437,11 +438,11 @@ function chooseFamily(
           )) &&
         (!options.place ||
           normalise(options.place) === "anywhere" ||
-          m.places.some((p) => normalise(p) === normalise(options.place!)))
+          m.places.some((p) => placeKey(p) === placeKey(options.place!)))
       : options.kind === "interest"
         ? m.interests.some((i) => normalise(i) === normalise(options.where))
         : options.kind === "place"
-          ? m.places.some((p) => normalise(p) === normalise(options.where))
+          ? m.places.some((p) => placeKey(p) === placeKey(options.where))
           : true;
   const available = (m: Round2Mission) => !reasonFor(m);
   const exact = hasWhere ? base.filter(whereMatches) : base;

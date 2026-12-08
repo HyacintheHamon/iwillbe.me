@@ -365,7 +365,11 @@ export async function round2Action(
   const context = await round2Context(scoped, userId);
   const today = context.day;
   if (action === "round2_tag_focus") {
-    const focus = context.focuses.find((i: any) => i.day === today);
+    const tomorrow = new Date(Date.parse(today + "T12:00:00Z") + 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const target = body.day === tomorrow ? tomorrow : today;
+    const focus = context.focuses.find((i: any) => i.day === target);
     if (!focus || focus.source !== "typed" || focus.mission_id || focus.outcome)
       return { tagged: false };
     const tags = await ask(
@@ -531,7 +535,11 @@ export async function round2Action(
     return review;
   }
   if (action === "round2_summarize") {
-    const focus = context.focuses.find((i: any) => i.day === today);
+    const tomorrow = new Date(Date.parse(today + "T12:00:00Z") + 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const target = body.day === tomorrow ? tomorrow : today;
+    const focus = context.focuses.find((i: any) => i.day === target);
     const reflection = focus?.reflection || short(body.reflection, 2000);
     const hard = hardDay(reflection);
     const obstacle = context.current_night_obstacle;

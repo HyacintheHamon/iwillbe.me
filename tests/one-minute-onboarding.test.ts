@@ -129,7 +129,7 @@ test("interests and people can be empty; custom entries are literal and deduplic
         customWho: "my students, with my kids",
       }),
     ),
-    ["for myself", "with my kids", "with my students"],
+    ["myself", "my kids", "my students"],
   );
   assert.equal(
     onboardingEntryPlan(draft(), []).filter(

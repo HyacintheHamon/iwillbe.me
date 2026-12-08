@@ -15,14 +15,24 @@ export async function reminderTimezone() {
     ? phoneTimeZone()
     : null;
 }
-export function downloadReminderCalendar(
+export async function downloadReminderCalendar(
   morning: string,
   evening: string,
   timezone: string,
 ) {
-  if (Platform.OS !== "web")
-    throw new Error("Calendar download is available in your browser.");
   const contents = reminderCalendar({ morning, evening, timezone });
+  if (Platform.OS !== "web") {
+    const { File, Paths } = await import("expo-file-system");
+    const { shareAsync } = await import("expo-sharing");
+    const file = new File(Paths.cache, "iwillbe-check-in-reminders.ics");
+    file.write(contents);
+    await shareAsync(file.uri, {
+      mimeType: "text/calendar",
+      UTI: "com.apple.ical.ics",
+      dialogTitle: "Add to my calendar",
+    });
+    return;
+  }
   const url = URL.createObjectURL(
     new Blob([contents], { type: "text/calendar;charset=utf-8" }),
   );
@@ -103,7 +113,7 @@ export function syncReminders(_practice?: Practice) {
         for (const [time, title, body, url] of [
           [
             morning,
-            "A little room for today",
+            "Pick today's one thing",
             "One small commitment, then back to your day.",
             "/ritual",
           ],
