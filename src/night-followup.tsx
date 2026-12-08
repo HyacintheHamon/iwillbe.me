@@ -16,6 +16,7 @@ import { validReminderTime } from "./reminder-calendar";
 import {
   DAY_PLACES,
   followupInput,
+  followupRecord,
   nightFollowup,
   openFollowupInput,
   type NightFollowup,
@@ -27,12 +28,14 @@ export function NightFollowupCard({
   focus,
   reflection,
   taskOverride,
+  openQuestion,
   onDone,
 }: {
   day: string;
   focus?: Intention;
   reflection: string;
   taskOverride?: NightFollowup;
+  openQuestion?: Entry;
   onDone?: () => void;
 }) {
   const { data, putEntry, saveProfile } = usePractice();
@@ -41,17 +44,24 @@ export function NightFollowupCard({
   const [task] = useState(
     () => taskOverride || nightFollowup(data, day, focus, reflection),
   );
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(!!openQuestion);
   const [done, setDone] = useState(false);
-  const [wasSkipped, setWasSkipped] = useState(false);
+  const [choice, setChoice] = useState("");
+  const [calendarAdded, setCalendarAdded] = useState(false);
   const [reserveError, setReserveError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [morning, setMorning] = useState("08:00");
-  const [night, setNight] = useState("21:00");
+  const [morning, setMorning] = useState(
+    data.profile.morning_time?.slice(0, 5) || "08:00",
+  );
+  const [night, setNight] = useState(
+    data.profile.evening_time?.slice(0, 5) || "21:00",
+  );
   const [places, setPlaces] = useState<string[]>([]);
   const [customPlace, setCustomPlace] = useState("");
-  const record = useRef<Entry | undefined>(undefined);
-  const openRecord = useRef<Entry | undefined>(undefined);
+  const record = useRef<Entry | undefined>(
+    openQuestion && task ? followupRecord(data, task.key) : undefined,
+  );
+  const openRecord = useRef<Entry | undefined>(openQuestion);
   const request = useRef<Promise<Entry> | null>(null);
   const profile = useRef(data.profile);
   const initial = useRef(data);
@@ -59,7 +69,7 @@ export function NightFollowupCard({
     profile.current = data.profile;
   }, [data.profile]);
   useEffect(() => {
-    if (!task) return;
+    if (!task || openQuestion) return;
     let active = true;
     if (!request.current)
       request.current = (async () => {
@@ -101,19 +111,30 @@ export function NightFollowupCard({
     return () => {
       active = false;
     };
-  }, [task, day, putEntry, retry]);
+  }, [task, day, putEntry, retry, openQuestion]);
 
   const finish = async (skipped = false) => {
-    if (!task || !record.current) return;
+    if (!task) return;
     if (skipped && !openRecord.current)
       openRecord.current = await putEntry(openFollowupInput(data, task, day));
-    record.current = await putEntry({
-      ...record.current,
-      meta: {
-        ...record.current.meta,
-        followup_status: skipped ? "skipped" : "answered",
-      },
-    });
+    record.current = await putEntry(
+      record.current
+        ? {
+            ...record.current,
+            meta: {
+              ...record.current.meta,
+              followup_status: skipped ? "skipped" : "answered",
+            },
+          }
+        : followupInput(
+            data,
+            task.key,
+            task.question,
+            day,
+            skipped ? "skipped" : "answered",
+            task.targetId,
+          ),
+    );
     if (!skipped) {
       const open =
         openRecord.current ||
@@ -125,7 +146,7 @@ export function NightFollowupCard({
         );
       if (open) await putEntry({ ...open, state: "answered" });
     }
-    setWasSkipped(skipped);
+
     setDone(true);
     onDone?.();
   };
@@ -142,9 +163,7 @@ export function NightFollowupCard({
         evening_time: night,
         timezone,
       });
-      if (Platform.OS === "web")
-        downloadReminderCalendar(morning, night, timezone);
-      else await scheduleReminders(morning, night, data);
+
       await finish();
     });
 
@@ -186,13 +205,7 @@ export function NightFollowupCard({
     });
 
   if (!task) return null;
-  if (done)
-    return !wasSkipped && task.kind === "reminders" && Platform.OS === "web" ? (
-      <Body style={{ fontSize: 13 }}>
-        Open the calendar file and accept the reminders. You can edit the times
-        in Me.
-      </Body>
-    ) : null;
+  if (done) return null;
   if (!ready)
     return (
       <View style={s.card}>
@@ -210,8 +223,8 @@ export function NightFollowupCard({
       </View>
     );
   return (
-    <View style={[s.card, { gap: 16 }]}>
-      <Body style={{ fontSize: 20 }}>{task.question}</Body>
+    <View style={[!openQuestion && s.card, { gap: 16 }]}>
+      {!openQuestion && <Body style={{ fontSize: 20 }}>{task.question}</Body>}
       {task.kind === "reminders" && (
         <>
           <ReminderTimePicker
@@ -220,20 +233,44 @@ export function NightFollowupCard({
             onChange={setMorning}
           />
           <ReminderTimePicker label="Night" value={night} onChange={setNight} />
-          <Body style={{ fontSize: 13 }}>
-            {Platform.OS === "web"
-              ? "Add these to your calendar to receive reminders when the app is closed."
-              : "We'll ask permission to send these reminders on your phone."}
+          <Body>
+            Want a nudge so you don&apos;t miss it? Add these to your calendar.
           </Body>
           <Button
-            label={
-              Platform.OS === "web"
-                ? "Add my reminders to my calendar"
-                : "Turn on my reminders"
+            secondary
+            label="Add to my calendar"
+            disabled={action.busy}
+            onPress={() =>
+              action.run(async () => {
+                await downloadReminderCalendar(
+                  morning,
+                  night,
+                  Platform.OS === "web"
+                    ? profile.current.timezone
+                    : phoneTimeZone(),
+                );
+                setCalendarAdded(true);
+              })
             }
-            onPress={reminders}
-            loading={action.busy}
           />
+          <Body style={{ fontSize: 13 }}>
+            You can change this anytime on the Me page.
+          </Body>
+          {calendarAdded && (
+            <Body>
+              Open the file in your calendar and accept the reminders.
+            </Body>
+          )}
+          {Platform.OS !== "web" && (
+            <TextButton
+              label="Turn on phone reminders"
+              disabled={action.busy}
+              onPress={() =>
+                action.run(() => scheduleReminders(morning, night, data))
+              }
+            />
+          )}
+          <Button label="Save" onPress={reminders} loading={action.busy} />
         </>
       )}
       {task.kind === "places" && (
@@ -256,13 +293,13 @@ export function NightFollowupCard({
             ))}
           </View>
           <Field
-            label="Add your own"
+            label="My own words"
             value={customPlace}
             onChangeText={setCustomPlace}
             maxLength={100}
           />
           <Button
-            label="Save my places"
+            label="Save"
             disabled={!places.length && !customPlace.trim()}
             loading={action.busy}
             onPress={() =>
@@ -277,47 +314,48 @@ export function NightFollowupCard({
           />
         </>
       )}
-      {task.kind === "interest" && (
-        <View style={{ gap: 10 }}>
-          <Button
-            secondary
-            label="New to me"
-            disabled={action.busy}
-            onPress={() => changeStage("want_to_try")}
-          />
-          <Button
-            secondary
-            label="Now and then"
-            disabled={action.busy}
-            onPress={() => changeStage("from_time_to_time")}
-          />
-          <Button
-            secondary
-            label="A big part of my life"
-            disabled={action.busy}
-            onPress={() => changeStage("into_it")}
-          />
-        </View>
-      )}
-      {task.kind === "priority" && (
+      {(task.kind === "interest" || task.kind === "priority") && (
         <>
+          <View style={s.wrap}>
+            {(task.kind === "interest"
+              ? [
+                  ["want_to_try", "New to me"],
+                  ["from_time_to_time", "Now and then"],
+                  ["into_it", "A big part of my life"],
+                ]
+              : [
+                  ["yes", "Yes, it's important to me"],
+                  ["no", "Keep working on it"],
+                ]
+            ).map(([value, label]) => (
+              <Chip
+                key={value}
+                label={label}
+                selected={choice === value}
+                disabled={action.busy}
+                onPress={() => setChoice(value)}
+              />
+            ))}
+          </View>
           <Button
-            label="Yes, it's important to me"
-            disabled={action.busy}
-            onPress={() => promote(true)}
-          />
-          <TextButton
-            label="Keep working on it"
-            disabled={action.busy}
-            onPress={() => promote(false)}
+            label="Save"
+            disabled={!choice}
+            loading={action.busy}
+            onPress={() =>
+              task.kind === "interest"
+                ? changeStage(choice)
+                : promote(choice === "yes")
+            }
           />
         </>
       )}
-      <TextButton
-        label="Skip for now"
-        disabled={action.busy}
-        onPress={() => action.run(() => finish(true))}
-      />
+      {!openQuestion && (
+        <TextButton
+          label="Skip for now"
+          disabled={action.busy}
+          onPress={() => action.run(() => finish(true))}
+        />
+      )}
       <Notice text={action.error} tone="error" />
     </View>
   );

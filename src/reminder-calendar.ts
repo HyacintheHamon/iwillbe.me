@@ -172,9 +172,9 @@ export function reminderCalendar({
     [
       "morning",
       morning,
-      "A little room for today",
+      "Pick today's one thing",
       "/ritual",
-      "One small commitment, then back to your day.",
+      "A few minutes to choose one action, then back to your day.",
     ],
     [
       "night",
@@ -201,7 +201,7 @@ export function reminderCalendar({
       "CLASS:PRIVATE",
       "BEGIN:VALARM",
       "ACTION:DISPLAY",
-      "TRIGGER:PT0M",
+      "TRIGGER;RELATED=START:PT0S",
       `DESCRIPTION:${escapeText(title)}`,
       "END:VALARM",
       "END:VEVENT",

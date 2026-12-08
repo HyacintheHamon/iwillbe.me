@@ -19,7 +19,8 @@ import {
   type Round2Mission,
 } from "./round2";
 import { missionUnavailableReason } from "./mission-selection";
-import { localHour, pendingFromMission, type PendingFocus } from "./today-flow";
+import { zoneOffsetMinutes } from "./reminder-calendar";
+import { pendingFromMission, type PendingFocus } from "./today-flow";
 import { missionSignals, missionRecommendationPool } from "./mission-feedback";
 import {
   recommendationProfile,
@@ -125,6 +126,13 @@ export function pendingFromEntry(entry: Entry): PendingFocus {
       };
 }
 
+export function morningForDay(timezone: string, day: string) {
+  const utc = Date.parse(`${day}T09:00:00Z`);
+  const offset = zoneOffsetMinutes(new Date(utc), timezone || "UTC");
+  const first = new Date(utc - offset * 60000);
+  return new Date(utc - zoneOffsetMinutes(first, timezone || "UTC") * 60000);
+}
+
 export function tomorrowPrefill(practice: Practice, day: string) {
   return practice.entries
     .filter(
@@ -145,6 +153,7 @@ export function todayIdeas(
   now: Date,
   summary?: Summary,
   includeLearning = false,
+  skipOpener = false,
 ): TodayIdea[] {
   const result: TodayIdea[] = [];
   const families = new Set<string>();
@@ -170,7 +179,8 @@ export function todayIdeas(
     )
     .sort(
       (a, b) =>
-        Number(b.meta.created_from === "build_action") - Number(a.meta.created_from === "build_action") ||
+        Number(b.meta.created_from === "build_action") -
+          Number(a.meta.created_from === "build_action") ||
         Number(b.meta.created_from === "night_obstacle") -
           Number(a.meta.created_from === "night_obstacle") ||
         b.created_at.localeCompare(a.created_at),
@@ -197,7 +207,11 @@ export function todayIdeas(
       entryId: entry.id,
     });
   }
-  if (!returningToPractice(practice, day) && !summary?.hard_day) {
+  if (
+    !skipOpener &&
+    !returningToPractice(practice, day) &&
+    !summary?.hard_day
+  ) {
     const opener = summary?.opener_line;
     const backlog = opener?.item_id
       ? practice.entries.find(
@@ -463,10 +477,7 @@ export function obstaclePlan(
     (practice.checkIns.some((c) => c.intention_id === focus.id) ? 0 : 1);
   const tomorrow = shiftDay(day, 1);
   // Eligibility is evaluated for the next local morning, not tonight's hour.
-  const target = new Date(`${tomorrow}T09:00:00Z`);
-  target.setUTCHours(
-    target.getUTCHours() + 9 - localHour(practice.profile.timezone, target),
-  );
+  const target = morningForDay(practice.profile.timezone, tomorrow);
   const sameEasy =
     source &&
     familyPool.find(

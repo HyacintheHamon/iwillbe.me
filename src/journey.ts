@@ -609,6 +609,7 @@ export function questionAvailable(
   if (
     entry &&
     (entry.state === "stopped" ||
+      entry.state === "answered" ||
       (entry.meta.next_day || "") > day ||
       (!!session && entry.meta.last_asked_session === session) ||
       (!!entry.meta.last_asked_at &&
@@ -634,11 +635,7 @@ export function availableQuestion(
       const latest = entriesOf(p, "question")
         .filter((e) => questionKey(e.title) === questionKey(question))
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
-      return (
-        latest &&
-        latest.state !== "answered" &&
-        !questionAvailable(p, question, day, session)
-      );
+      return latest && !questionAvailable(p, question, day, session);
     })
   )
     return "";

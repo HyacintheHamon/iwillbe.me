@@ -1,3 +1,4 @@
+import { placeKey, placeLabel } from "../supabase/functions/_shared/places";
 import type { Entry, EntryInput } from "./journey";
 import { entryInput } from "./journey";
 import { PRIORITY_WORDS, QUICK_PICKS, priorityName } from "./priorities";
@@ -6,13 +7,13 @@ import type { KidsAge } from "./round3-preference-rules";
 export const ONBOARDING_VERSION = "one-minute-v1";
 export const ONBOARDING_PRIORITY_COUNT = 7;
 export const ONBOARDING_PEOPLE = [
-  ["my kids", "with my kids"],
-  ["my partner", "with my partner"],
-  ["my parents", "with my parents"],
-  ["friends", "with friends"],
-  ["my team", "with my team"],
-  ["my community", "in my community"],
-  ["myself", "for myself"],
+  "my kids",
+  "my partner",
+  "my parents",
+  "friends",
+  "my team",
+  "my community",
+  "myself",
 ] as const;
 export const ONBOARDING_STEP_NAMES = [
   "Welcome",
@@ -79,12 +80,10 @@ export function selectedOnboardingPlaces(
   draft: Pick<OneMinuteOnboardingDraft, "who" | "customWho">,
 ) {
   return uniqueWords([
-    ...draft.who.filter((label) =>
-      ONBOARDING_PEOPLE.some(([, place]) => place === label),
-    ),
-    ...customOnboardingWords(draft.customWho).map((label) =>
-      /^(with|for|in|at)\s/i.test(label) ? label : `with ${label}`,
-    ),
+    ...draft.who
+      .map(placeKey)
+      .filter((label) => ONBOARDING_PEOPLE.some((person) => person === label)),
+    ...customOnboardingWords(draft.customWho).map(placeLabel),
   ]);
 }
 
@@ -188,7 +187,7 @@ export function onboardingEntryPlan(
       }),
     ),
   );
-  if (draft.who.includes("with my kids"))
+  if (draft.who.some((choice) => placeKey(choice) === "my kids"))
     result.push(
       make("preferences", "Kids ages", {
         body: draft.kidsAges.join(", "),

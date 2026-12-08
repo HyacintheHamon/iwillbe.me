@@ -295,7 +295,7 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
                     label="Add to my places"
                     onPress={() =>
                       action.run(async () => {
-                        await extra.addPlace(`with ${note.trim()}`);
+                        await extra.addPlace(note);
                         setStep(4);
                       })
                     }

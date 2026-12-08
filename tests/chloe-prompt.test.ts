@@ -129,6 +129,7 @@ test("night context identifies today's commitment by the user's timezone, with i
         id: "today",
         day: "2026-10-26",
         action: "Call my aunt",
+        created_at: "2026-10-26T01:30:00Z",
         when_context: "After dinner",
         place: "At home",
       },
@@ -145,6 +146,7 @@ test("night context identifies today's commitment by the user's timezone, with i
   });
   assert.equal(context.local_day, "2026-10-26");
   assert.equal(context.today_commitment?.id, "today");
+  assert.equal(context.today_focus_planned_ahead, true);
   assert.equal(context.today_commitment?.when_context, "After dinner");
   assert.equal(context.today_commitment?.place, "At home");
   assert.equal(context.today_reflection, null);

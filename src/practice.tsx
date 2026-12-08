@@ -76,7 +76,7 @@ type Context = {
         | "someday_item_id"
       >
     >,
-  ) => Promise<void>;
+  ) => Promise<Intention>;
   guest: Practice | null;
   importGuest: () => Promise<{ imported: number; skipped_days: string[] }>;
   checkIn: (c: Omit<CheckIn, "created_at">) => Promise<void>;
@@ -821,6 +821,7 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
           );
         }
       }
+      return intention;
     },
     checkIn: async (input) => {
       const owner = user.current;

@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, TextInput, Pressable } from "react-native";
+import { View, Text, ScrollView, Platform, Pressable } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { NightCheckin } from "./reflect";
+import { GrowingInput } from "../src/growing-input";
+import { placePhrase } from "../supabase/functions/_shared/places";
+import * as Haptics from "expo-haptics";
 import { Landing } from "../src/landing";
 import { usePractice } from "../src/practice";
 import { useToday, useLocalNow } from "../src/use-today";
 import { useRound2 } from "../src/round2-store";
 import { useAction } from "../src/use-action";
 import { draftKey, useDraft } from "../src/drafts";
-import { entryInput, rhythmDue } from "../src/journey";
+import { entryInput, rhythmDue, dayInZone } from "../src/journey";
 import { shiftDay } from "../src/domain";
 import {
   Body,
@@ -43,6 +47,7 @@ import {
   pendingFromEntry,
   todayIdeas,
   tomorrowPrefill,
+  morningForDay,
   type TodayIdea,
 } from "../src/round4-flow";
 import { useFocusMission } from "../src/use-focus-mission";
@@ -63,16 +68,18 @@ export default function Home() {
 }
 
 function IdeaCard({
+  day,
   idea,
   onPick,
   onRelease,
 }: {
+  day: string;
   idea: TodayIdea;
   onPick: (idea: TodayIdea) => void;
   onRelease: (idea: TodayIdea) => void;
 }) {
   const { data, session, putEntry } = usePractice();
-  const day = useToday();
+
   const generatedSeen = useRef("");
   const generated = useFocusMission(
     undefined,
@@ -189,11 +196,12 @@ function Today() {
     refresh,
     error: practiceError,
   } = usePractice();
-  const today = useToday();
+  const localDay = useToday();
   const now = useLocalNow();
   const extra = useRound2();
   const action = useAction();
   const params = useLocalSearchParams<{
+    planFor?: string;
     showIdeas?: string;
     missionId?: string;
     missionText?: string;
@@ -204,8 +212,16 @@ function Today() {
     focusText?: string;
     focusSource?: string;
   }>();
+  const planning = params.planFor === shiftDay(localDay, 1);
+  const today = planning ? params.planFor! : localDay;
+  const focusTime = planning
+    ? morningForDay(data.profile.timezone, today)
+    : now;
   const { draft, update, ready, draftError } = useDraft(
-    draftKey(`today.round4.${today}`, session?.user.id),
+    draftKey(
+      `${planning ? "tomorrow.round5" : "today.round4"}.${today}`,
+      session?.user.id,
+    ),
     {
       text: "",
       plan: "",
@@ -215,6 +231,7 @@ function Today() {
       pending: null as PendingFocus | null,
       sourceEntryId: "",
       prefilledId: "",
+      reviewedId: "",
       learning: false,
     },
   );
@@ -226,11 +243,46 @@ function Today() {
     owner.current = session?.user.id;
   }, [session?.user.id]);
   const hour = localHour(data.profile.timezone, now);
-  const evening = hour >= 17;
+  const evening = !planning && hour >= 17;
   const current = data.intentions.find((i) => i.day === today);
   const savedFamily = useSavedMissionFamily(current?.mission_id);
   const check = data.checkIns.find((c) => c.intention_id === current?.id);
-  const choosing = (!current || draft.editing) && !draft.pending;
+  const plannedAhead =
+    !!current &&
+    dayInZone(data.profile.timezone, new Date(current.created_at)) < today;
+  const reviewPlan =
+    !evening &&
+    !!current &&
+    (planning || plannedAhead) &&
+    draft.reviewedId !== current.id &&
+    !check;
+  const choosing =
+    !evening && (!current || draft.editing || reviewPlan) && !draft.pending;
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const focusTop = useRef(0);
+  const [highlight, setHighlight] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (
+      !ready ||
+      !reviewPlan ||
+      !current ||
+      draft.prefilledId === current.id ||
+      draft.pending ||
+      draft.text
+    )
+      return;
+    update({ text: current.action, prefilledId: current.id });
+  }, [
+    ready,
+    reviewPlan,
+    current,
+    draft.prefilledId,
+    draft.pending,
+    draft.text,
+    update,
+  ]);
   const previous = extra.summaries.find(
     (summary) => summary.day === shiftDay(today, -1),
   );
@@ -242,6 +294,8 @@ function Today() {
     session?.user.id,
     today,
     draft.learning,
+    plannedAhead,
+    planning,
     extra.ready,
     extra.places.map((place) => [place.id, place.label]),
     data.entries
@@ -268,9 +322,10 @@ function Today() {
         data,
         extra.places,
         today,
-        now,
+        focusTime,
         previous,
         draft.learning,
+        plannedAhead || planning,
       ),
     });
   }
@@ -384,8 +439,11 @@ function Today() {
   useEffect(() => {
     if (!ready || params.showIdeas !== "1") return;
     update({ editing: true });
-    router.setParams({ showIdeas: undefined });
-  }, [ready, params.showIdeas, update]);
+    router.setParams({
+      showIdeas: undefined,
+      ...(evening ? { planFor: shiftDay(localDay, 1) } : {}),
+    });
+  }, [ready, params.showIdeas, update, evening, localDay]);
 
   useEffect(() => {
     if (
@@ -395,6 +453,10 @@ function Today() {
     )
       return;
     const key = JSON.stringify(params);
+    if (evening) {
+      router.setParams({ planFor: shiftDay(localDay, 1) });
+      return;
+    }
     if (handled.current === key) return;
     handled.current = key;
     const requestOwner = session?.user.id;
@@ -415,7 +477,12 @@ function Today() {
           mission = response.data;
         }
         if (!mission) return;
-        const reason = missionUnavailableReason(mission, data, new Date());
+        const reason = missionUnavailableReason(
+          mission,
+          data,
+          planning ? morningForDay(data.profile.timezone, today) : new Date(),
+          today,
+        );
         if (reason) throw new Error(reason + " Choose a step that fits now.");
         pending = pendingFromMission(mission, {
           text: (params.missionText || mission.mission_text).slice(0, 500),
@@ -457,9 +524,30 @@ function Today() {
       if (owner.current === requestOwner)
         setRouteError((error as Error).message);
     });
-  }, [ready, data, params, session?.user.id, update]);
+  }, [
+    ready,
+    data,
+    params,
+    session?.user.id,
+    update,
+    evening,
+    localDay,
+    planning,
+    today,
+  ]);
 
   const pick = (idea: TodayIdea) => {
+    if (Platform.OS === "web") navigator.vibrate?.(15);
+    else void Haptics.selectionAsync().catch(() => {});
+    setHighlight(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setHighlight(false), 850);
+    requestAnimationFrame(() =>
+      scroll.current?.scrollTo({
+        y: Math.max(0, focusTop.current - 12),
+        animated: true,
+      }),
+    );
     const mission =
       MISSIONS.find((item) => item.id === idea.pending.missionId) ||
       idea.pending.missionSnapshot;
@@ -512,6 +600,21 @@ function Today() {
     });
   const setFocus = () => {
     if (!draft.text.trim()) return;
+    if (
+      current &&
+      (reviewPlan || planning) &&
+      !draft.selected &&
+      draft.text.trim() === current.action &&
+      current.when_context
+    ) {
+      update({ reviewedId: current.id, editing: false });
+      setNotice(
+        planning
+          ? "Set for tomorrow. I'll ask how it went tomorrow night."
+          : "Your focus is set.",
+      );
+      return;
+    }
     update({
       pending: draft.selected
         ? { ...draft.selected, text: draft.text.trim() }
@@ -552,10 +655,16 @@ function Today() {
           candidate = response.data;
         }
         const reason =
-          candidate && missionUnavailableReason(candidate, data, new Date());
+          candidate &&
+          missionUnavailableReason(
+            candidate,
+            data,
+            planning ? focusTime : new Date(),
+            today,
+          );
         if (reason) throw new Error(reason + " Choose a step that fits now.");
       }
-      await saveIntention(
+      const saved = await saveIntention(
         pending.text,
         pending.priority,
         pending.place,
@@ -570,8 +679,10 @@ function Today() {
           place: pending.place,
           when_context: plan.trim(),
           someday_item_id: pending.somedayId,
-          for_me: pending.place === "for myself",
-          for_whom: pending.place.startsWith("with ") ? pending.place : "",
+          for_me: placePhrase(pending.place) === "for myself",
+          for_whom: placePhrase(pending.place).startsWith("with ")
+            ? placePhrase(pending.place)
+            : "",
         },
       );
       const entry = data.entries.find(
@@ -587,13 +698,16 @@ function Today() {
         text: "",
         selected: null,
         plan: "",
+        reviewedId: saved.id,
         editing: false,
         sourceEntryId: "",
       });
       setNotice(
-        !data.intentions.length && onboardingSchedule(data)
-          ? "Tonight I'll ask how it went, and each time I'll know you a bit better."
-          : "",
+        planning
+          ? "Set for tomorrow. I'll ask how it went tomorrow night."
+          : !data.intentions.length && onboardingSchedule(data)
+            ? "Tonight I'll ask how it went, and each time I'll know you a bit better."
+            : "",
       );
       if (pending.source === "typed")
         void supabase.functions
@@ -654,8 +768,10 @@ function Today() {
           type: mission.type as "do" | "learn",
           source: "suggested",
           place: context.place,
-          for_whom: context.place.startsWith("with ") ? context.place : "",
-          for_me: context.place === "for myself",
+          for_whom: placePhrase(context.place).startsWith("with ")
+            ? placePhrase(context.place)
+            : "",
+          for_me: placePhrase(context.place) === "for myself",
           when_context: current.when_context,
           someday_item_id: current.someday_item_id,
         },
@@ -796,8 +912,10 @@ function Today() {
     });
   const context = `${draft.pending?.text || ""} ${draft.pending?.place || ""}`;
   if (!ready) return null;
+  if (data.profile.onboarded && evening) return <NightCheckin home />;
   return (
     <Page
+      scrollRef={scroll}
       header={<BrandHeader />}
       contentStyle={{ gap: 20, paddingTop: 8, paddingBottom: 32 }}
     >
@@ -815,38 +933,32 @@ function Today() {
         </>
       ) : (
         <>
-          <FirstTodayIntro />
-          {(evening || !current || draft.editing || draft.pending) && (
+          {!planning && <FirstTodayIntro />}
+          {(planning || choosing || draft.pending) && (
             <Title style={{ fontSize: 32, lineHeight: 38 }}>
-              {evening ? (
-                <>
-                  How did <Text style={{ color: C.gold }}>today</Text> go?
-                </>
-              ) : (
-                <>
-                  Who will you be <Text style={{ color: C.gold }}>today</Text>?
-                </>
-              )}
+              Who will you be{" "}
+              <Text style={{ color: C.gold }}>
+                {planning ? "tomorrow" : "today"}
+              </Text>
+              ?
             </Title>
           )}
-          {current && !draft.editing && !draft.pending ? (
+          {current && !choosing && !draft.pending && !planning ? (
             <>
               <View
                 testID="today-focus-card"
                 style={[
                   s.card,
                   {
-                    backgroundColor: evening ? C.white : C.gold,
-                    borderColor: evening ? C.line : C.gold,
+                    backgroundColor: C.gold,
+                    borderColor: C.gold,
                     borderRadius: 24,
                     padding: 24,
                     gap: 14,
                   },
                 ]}
               >
-                <Body
-                  style={{ fontSize: 13, color: evening ? C.muted : "#FDEEE4" }}
-                >
+                <Body style={{ fontSize: 13, color: "#FDEEE4" }}>
                   Your focus for today
                 </Body>
                 {!!current.value && (
@@ -855,7 +967,7 @@ function Today() {
                       fontFamily: F.bold,
                       fontSize: 28,
                       lineHeight: 34,
-                      color: evening ? C.gold : C.white,
+                      color: C.white,
                     }}
                   >{`iwillbe.${current.value}`}</Body>
                 )}
@@ -864,13 +976,16 @@ function Today() {
                     fontFamily: F.strong,
                     fontSize: 20,
                     lineHeight: 29,
-                    color: evening ? C.ink : C.white,
+                    color: C.white,
                   }}
                 >
                   {focusSentence(current)}
                 </Body>
                 <View style={s.wrap}>
-                  {[current.when_context, current.place || current.for_whom]
+                  {[
+                    current.when_context,
+                    placePhrase(current.place || current.for_whom || ""),
+                  ]
                     .filter(Boolean)
                     .map((tag) => (
                       <View
@@ -879,12 +994,12 @@ function Today() {
                           paddingHorizontal: 12,
                           paddingVertical: 6,
                           borderRadius: 20,
-                          backgroundColor: evening ? C.paper : "#FFFFFF24",
+                          backgroundColor: "#FFFFFF24",
                         }}
                       >
                         <Body
                           style={{
-                            color: evening ? C.muted : C.white,
+                            color: C.white,
                             fontSize: 13,
                           }}
                         >
@@ -894,44 +1009,35 @@ function Today() {
                     ))}
                 </View>
               </View>
-              {evening ? (
-                <Button
-                  label="Close the day with Chloe"
-                  onPress={() => router.push("/reflect")}
-                />
-              ) : (
-                <>
-                  {!check && (
-                    <View style={{ flexDirection: "row", gap: 10 }}>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          secondary
-                          label="Harder"
-                          disabled={!nextLevel || action.busy}
-                          onPress={harder}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          secondary
-                          label="↻ Another idea"
-                          disabled={action.busy || savedFamily.loading}
-                          onPress={another}
-                        />
-                      </View>
-                    </View>
-                  )}
-                  <Body
-                    style={{
-                      textAlign: "center",
-                      color: C.muted,
-                      fontSize: 13,
-                    }}
-                  >
-                    Chloe checks in tonight. That&apos;s all for now.
-                  </Body>
-                </>
+              {!check && (
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      secondary
+                      label="Harder"
+                      disabled={!nextLevel || action.busy}
+                      onPress={harder}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      secondary
+                      label="↻ Another idea"
+                      disabled={action.busy || savedFamily.loading}
+                      onPress={another}
+                    />
+                  </View>
+                </View>
               )}
+              <Body
+                style={{
+                  textAlign: "center",
+                  color: C.muted,
+                  fontSize: 13,
+                }}
+              >
+                Chloe checks in tonight. That&apos;s all for now.
+              </Body>
               <TextButton
                 label="Change focus"
                 onPress={() => {
@@ -963,7 +1069,7 @@ function Today() {
                     When will you do it?
                   </Body>
                   <View style={s.wrap}>
-                    {planChoices(hour).map((plan) => (
+                    {planChoices(planning ? 8 : hour).map((plan) => (
                       <Chip
                         key={plan}
                         label={plan}
@@ -1002,7 +1108,19 @@ function Today() {
           {choosing ? (
             <>
               <View
-                style={[s.card, { borderRadius: 24, borderColor: C.ink, padding: 18, gap: 8 }]}
+                onLayout={(event) => {
+                  focusTop.current = event.nativeEvent.layout.y;
+                }}
+                style={[
+                  s.card,
+                  {
+                    borderRadius: 24,
+                    borderColor: highlight ? C.gold : C.ink,
+                    backgroundColor: highlight ? C.soft : C.white,
+                    padding: 18,
+                    gap: 8,
+                  },
+                ]}
               >
                 <Body
                   style={{
@@ -1014,10 +1132,9 @@ function Today() {
                 >
                   I will
                 </Body>
-                <TextInput
+                <GrowingInput
                   accessibilityLabel="My focus"
                   placeholder="(your words)"
-                  placeholderTextColor={C.muted}
                   autoCapitalize="none"
                   autoCorrect={false}
                   value={draft.text}
@@ -1025,16 +1142,6 @@ function Today() {
                     update({ text, selected: null, sourceEntryId: "" })
                   }
                   maxLength={500}
-                  returnKeyType="done"
-                  onSubmitEditing={setFocus}
-                  style={{
-                    color: C.ink,
-                    fontFamily: F.sans,
-                    fontSize: 18,
-                    minHeight: 44,
-                    width: "100%",
-                    paddingVertical: 8,
-                  }}
                 />
                 <Pressable
                   accessibilityRole="button"
@@ -1062,7 +1169,9 @@ function Today() {
                   </Body>
                 </Pressable>
               </View>
-              <Body style={{ color: C.muted, fontFamily: F.strong, fontSize: 16 }}>
+              <Body
+                style={{ color: C.muted, fontFamily: F.strong, fontSize: 16 }}
+              >
                 Or tap an idea below
               </Body>
               <Body style={{ fontFamily: F.bold, fontSize: 18 }}>
@@ -1071,6 +1180,7 @@ function Today() {
               {ideas.slice(0, draft.visible).map((idea) => (
                 <IdeaCard
                   key={idea.id}
+                  day={today}
                   idea={idea}
                   onPick={pick}
                   onRelease={release}
@@ -1113,14 +1223,20 @@ function Today() {
               )}
             </>
           ) : null}
-          {evening && (!current || draft.editing) && !draft.pending ? (
-            <Button
-              label="Close the day with Chloe"
-              onPress={() => router.push("/reflect")}
-            />
-          ) : null}
+          {planning && !choosing && !draft.pending && current && (
+            <>
+              <Body>
+                {focusSentence(current)} · {current.when_context}
+              </Body>
+              <TextButton
+                label="Change focus"
+                onPress={() => update({ editing: true, text: current.action })}
+              />
+              <Button label="Goodnight" onPress={() => router.replace("/")} />
+            </>
+          )}
           {!!notice && <Notice text={notice} />}
-          {due ? (
+          {!planning && due ? (
             <TextButton
               label={
                 due.kind === "monthly" ? "Monthly check-in" : "Sunday review"

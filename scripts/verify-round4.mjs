@@ -3,7 +3,7 @@
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 
 const base = (process.env.UI_BASE_URL || "http://localhost:4184").replace(
   /\/$/,
@@ -105,6 +105,22 @@ try {
     0,
     "Using an idea must not commit it",
   );
+  const field = morning.page.getByRole("textbox", { name: "My focus" });
+  await expect(field).toBeInViewport();
+  await field.fill("A line of my focus\n".repeat(14));
+  const tall = await field.evaluate((node) => ({
+    height: node.clientHeight,
+    content: node.scrollHeight,
+    overflowX: node.scrollWidth - node.clientWidth,
+  }));
+  assert.ok(
+    tall.height > 120 && tall.height <= 170 && tall.content > tall.height,
+  );
+  assert.ok(tall.overflowX <= 1);
+  await field.fill("");
+  await expect
+    .poll(() => field.evaluate((node) => node.clientHeight))
+    .toBeLessThan(60);
   const words = "CALL NASA about the API";
   await morning.page
     .getByRole("textbox", { name: "My focus", exact: true })
@@ -192,15 +208,15 @@ try {
   await expect(
     map.page.getByText(/Take five minutes .*playing tennis\.$/),
   ).toBeVisible();
-  await map.button("with my kids").click();
+  await map.button("my kids").click();
   await expect(
     map.page.getByText(/Take five minutes .*playing tennis with my kids\.$/),
   ).toBeVisible();
-  await map.button("with my kids").click();
+  await map.button("my kids").click();
   await expect(
     map.page.getByText(/Take five minutes .*playing tennis\.$/),
   ).toBeVisible();
-  await map.button("with my kids").click();
+  await map.button("my kids").click();
   await map.button("Harder").click();
   await expect(
     map.page.getByText(/twenty minutes .*playing tennis idea with my kids/),
@@ -314,6 +330,143 @@ try {
     "PASS inline Night saves priority-only energy and Goodnight carries tomorrow's editable prefill without auto-committing",
   );
   await night.context.close();
+
+  const overnight = await setup("evening");
+  await expect(
+    overnight.page.getByRole("heading", { name: "How did today go?" }),
+  ).toBeVisible();
+  await expect(
+    overnight.page.getByRole("textbox", { name: "My focus" }),
+  ).toHaveCount(0);
+  await overnight.button("I did").click();
+  await overnight.button("Done").click();
+  await overnight.button("Set tomorrow's focus").click();
+  await expect(
+    overnight.page.getByRole("heading", { name: "Who will you be tomorrow?" }),
+  ).toBeVisible();
+  const nextField = overnight.page.getByRole("textbox", { name: "My focus" });
+  await nextField.fill("Call my sister");
+  await overnight.button("Set my focus").click();
+  await overnight.button("lunch").click();
+  await expect(
+    overnight.page.getByText(
+      "Set for tomorrow. I'll ask how it went tomorrow night.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  const savedDays = (await overnight.state()).intentions;
+  assert.equal(
+    savedDays.find((item) => item.day === "2026-11-26").action,
+    "Call NASA about the API",
+  );
+  assert.equal(
+    savedDays.find((item) => item.day === "2026-11-27").when_context,
+    "lunch",
+  );
+  await overnight.advance("2026-11-27T14:00:00Z");
+  await expect(nextField).toHaveValue("Call my sister");
+  await expect(
+    overnight.page.getByRole("button", { name: /^Use idea:/ }).first(),
+  ).toBeVisible();
+  await overnight.button("Set my focus").click();
+  await expect(overnight.page.getByTestId("today-focus-card")).toContainText(
+    "lunch",
+  );
+  await expect(overnight.page.getByText("When will you do it?")).toHaveCount(0);
+  console.log(
+    "PASS tomorrow's focus saves on the right day and reopens in the morning with the original time",
+  );
+  await overnight.context.close();
+
+  const questions = await setup("morning", "/questions");
+  await questions.page.evaluate(() => {
+    const key = "round4.qa.database.v1";
+    const store = JSON.parse(localStorage.getItem(key));
+    const sample = store.db.journey_entries[0];
+    const stamp = new Date().toISOString();
+    store.db.journey_entries = store.db.journey_entries.filter(
+      (row) => row.kind !== "question",
+    );
+    for (const [followup_key, title] of [
+      ["reminders", "When should I remind you each morning and each night?"],
+      ["places", "Where do you spend most of your day?"],
+      ["sunday:1:childhood", "What did you love doing as a kid?"],
+    ]) {
+      const id = crypto.randomUUID();
+      store.db.journey_entries.push({
+        ...sample,
+        id,
+        kind: "question",
+        revision: 1,
+        updated_at: stamp,
+        entry: {
+          id,
+          kind: "question",
+          title,
+          state: "open",
+          body: "",
+          meta: { followup_key },
+          source: "Left for another day",
+          source_ids: [],
+          created_at: stamp,
+          updated_at: stamp,
+        },
+      });
+    }
+    localStorage.setItem(key, JSON.stringify(store));
+  });
+  await questions.go("/questions");
+  const card = (title) =>
+    questions.page.getByText(title, { exact: true }).locator("..");
+  const times = card("When should I remind you each morning and each night?");
+  await times.getByRole("button", { name: "Answer now" }).click();
+  await times.getByLabel("Morning", { exact: true }).fill("07:15");
+  await times.getByLabel("Night", { exact: true }).fill("21:35");
+  const downloading = questions.page.waitForEvent("download");
+  await times.getByRole("button", { name: "Add to my calendar" }).click();
+  const download = await downloading;
+  const calendar = (await readFile(await download.path(), "utf8")).replace(
+    /\r\n /g,
+    "",
+  );
+  assert.equal(calendar.match(/^TRIGGER;RELATED=START:PT0S/gm).length, 2);
+  assert.ok(calendar.includes("T071500") && calendar.includes("T213500"));
+  await times.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(times).toHaveCount(0);
+  const places = card("Where do you spend most of your day?");
+  await places.getByRole("button", { name: "Answer now" }).click();
+  await places.getByRole("button", { name: "at work" }).click();
+  await places
+    .getByRole("textbox", { name: "My own words" })
+    .fill("with my sister");
+  await places.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(places).toHaveCount(0);
+  const kid = card("What did you love doing as a kid?");
+  await kid.getByRole("button", { name: "Answer now" }).click();
+  await kid
+    .getByRole("textbox", { name: "In your words" })
+    .fill("Drawing pictures");
+  await kid.getByRole("button", { name: "Save", exact: true }).click();
+  await kid.getByRole("button", { name: "Keep selected" }).click();
+  await expect(
+    questions.page.getByText(
+      "Nothing waiting. Questions you skip will show up here.",
+    ),
+  ).toBeVisible();
+  const answered = await questions.state();
+  assert.equal(answered.profiles[0].morning_time, "07:15");
+  assert.equal(answered.profiles[0].evening_time, "21:35");
+  assert.ok(answered.places.some((row) => row.label === "my sister"));
+  assert.ok(answered.places.some((row) => row.label === "at work"));
+  assert.ok(
+    answered.journey_entries.some(
+      (row) => row.kind === "interest" && row.entry.title === "drawing",
+    ),
+  );
+  console.log(
+    "PASS inline answers update reminders, profile places and childhood interests; both alarms start with their events",
+  );
+  await questions.context.close();
 
   const obstacle = await setup("evening", "/reflect", 320, 568);
   await obstacle.button("Not this time").click();

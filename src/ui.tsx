@@ -282,11 +282,13 @@ export function Page({
   header,
   footer,
   contentStyle,
+  scrollRef,
 }: {
   children: React.ReactNode;
   header?: React.ReactNode;
   footer?: React.ReactNode;
   contentStyle?: ViewStyle;
+  scrollRef?: React.Ref<React.ComponentRef<typeof ScrollView>>;
 }) {
   return (
     <KeyboardAvoidingView
@@ -295,6 +297,7 @@ export function Page({
     >
       {header}
       <ScrollView
+        ref={scrollRef}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[s.page, contentStyle]}

@@ -1,3 +1,6 @@
+import { ONBOARDING_PEOPLE } from "../src/one-minute-onboarding";
+import { localHour } from "../src/today-flow";
+import { placeKey, placeLabel } from "../supabase/functions/_shared/places";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, Pressable, ScrollView, type ViewStyle } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -386,9 +389,7 @@ function MyMap() {
     });
 
   const why = currentWhy(data);
-  const people = places.filter((item) =>
-    /^(with |for |in my community)/i.test(item.label),
-  );
+  const people = places;
   const discovery = discoverInterests(data, [], today);
   const previewInterests = [...discovery.close, ...discovery.different].map(
     (idea) => idea.title,
@@ -702,7 +703,7 @@ function MyMap() {
               {places.map((item) => {
                 const chosen = place === item.label;
                 const label =
-                  item.label === "for myself" ? "for me" : item.label;
+                  placeKey(item.label) === "myself" ? "me" : item.label;
                 return (
                   <Pressable
                     key={item.id}
@@ -831,7 +832,11 @@ function MyMap() {
           <Button
             compact
             icon={false}
-            label="Make it today's focus"
+            label={
+              localHour(data.profile.timezone, now) >= 17
+                ? "Make it tomorrow's focus"
+                : "Make it today's focus"
+            }
             disabled={!mission || action.busy}
             onPress={accept}
           />
@@ -1006,9 +1011,26 @@ function MyMap() {
             You can start with yourself, or someone who matters to you.
           </Body>
         )}
+        <View style={s.wrap}>
+          {ONBOARDING_PEOPLE.filter(
+            (label) =>
+              !people.some((person) => placeKey(person.label) === label),
+          ).map((label) => (
+            <Chip
+              key={label}
+              label={label}
+              disabled={action.busy}
+              onPress={() =>
+                action.run(async () => {
+                  await extra.addPlace(label);
+                })
+              }
+            />
+          ))}
+        </View>
         <Field
           label="Someone or somewhere to show up for"
-          placeholder="with my sister"
+          placeholder="my sister"
           value={name}
           onChangeText={setName}
           maxLength={80}
@@ -1016,7 +1038,7 @@ function MyMap() {
         <Button
           icon={false}
           label="Add"
-          disabled={!name.trim()}
+          disabled={!placeLabel(name)}
           loading={action.busy}
           onPress={() =>
             action.run(async () => {

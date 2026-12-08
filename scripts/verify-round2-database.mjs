@@ -63,7 +63,28 @@ for (const file of (await readdir(dir))
       values('11111111-2222-4333-8444-666666666666','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','yes','Preserve my exact reflection');`);
     beforeRound4 = await round4Snapshot();
   }
+  const migratingPlaces = file.endsWith("_plain_place_labels.sql");
+  if (migratingPlaces)
+    await db.exec(`
+    insert into places(user_id, label) values
+    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'WITH my sister'),
+    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'my sister'),
+    ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'with my sister'),
+    ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'at work');
+  `);
   await db.exec(migration);
+  if (migratingPlaces) {
+    await db.exec(`insert into places(user_id, label) values
+      ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'with my sister')
+      on conflict (user_id, label) do nothing;`);
+    const { rows } = await db.query(`select label from places where label in
+      ('my sister', 'WITH my sister', 'with my sister', 'at work') order by label`);
+    assert.deepEqual(
+      rows.map((row) => row.label),
+      ["at work", "my sister", "my sister"],
+    );
+    await db.exec("delete from places where label in ('my sister', 'at work')");
+  }
   if (file.endsWith("_round4_mission_catalogue.sql")) {
     const after = await round4Snapshot();
     for (const [id, mission] of Object.entries(beforeRound4.missions))

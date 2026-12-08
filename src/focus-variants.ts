@@ -1,3 +1,4 @@
+import { placeKey } from "../supabase/functions/_shared/places";
 import type { Practice } from "./domain";
 import { priorityName } from "./priorities";
 import {
@@ -28,7 +29,9 @@ export function contextForMission(
     interest: mission.interests.some((name) => same(name, preferred.interest))
       ? preferred.interest
       : "",
-    place: mission.places.some((name) => same(name, preferred.place))
+    place: mission.places.some(
+      (name) => placeKey(name) === placeKey(preferred.place),
+    )
       ? preferred.place
       : "",
   };
