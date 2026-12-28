@@ -1,12 +1,5 @@
 import React from "react";
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Stack, router, usePathname } from "expo-router";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -22,31 +15,30 @@ import { usePractice, PracticeProvider } from "../src/practice";
 import { NotificationRouting } from "../src/notification-routing";
 import { PrivacyLock } from "../src/privacy-lock";
 import { C, F } from "../src/ui";
+import { Startup } from "../src/loading";
+import { LoopContinuation } from "../src/loop-offer";
+
+export function ErrorBoundary({ retry }: { retry: () => Promise<void> }) {
+  return <Startup failed onRetry={() => void retry()} />;
+}
 export default function Layout() {
+  const [attempt, setAttempt] = React.useState(0);
+  return <Root key={attempt} retry={() => setAttempt((n) => n + 1)} />;
+}
+function Root({ retry }: { retry: () => void }) {
   const [loaded, error] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_800ExtraBold,
   });
-  if (!loaded && !error)
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: C.paper,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <ActivityIndicator color={C.gold} />
-      </View>
-    );
+  if (!loaded && !error) return <Startup onRetry={retry} />;
   return (
     <SafeAreaProvider>
       <PracticeProvider>
         <PrivacyLock>
           <NotificationRouting />
+          <LoopContinuation />
           <AppShell />
         </PrivacyLock>
       </PracticeProvider>

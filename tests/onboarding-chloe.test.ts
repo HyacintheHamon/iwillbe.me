@@ -27,8 +27,8 @@ const followup = (key: string, day: string, status = "answered") => ({
   meta: { followup_key: key, asked_day: day, followup_status: status },
 });
 
-test("Chloe uses the full December 7 prompt and explicitly separates app-owned onboarding", () => {
-  assert.equal(PROMPT_VERSION, "chloe-2026-12-07-round5");
+test("Chloe uses the full December 21 prompt and explicitly separates app-owned onboarding", () => {
+  assert.equal(PROMPT_VERSION, "chloe-2026-12-21-round6");
   assert.match(MASTER_PROMPT, /first session takes about one minute/);
   assert.match(MASTER_PROMPT, /pick exactly 7/);
   assert.match(MASTER_PROMPT, /all 7 save as Working on/);
@@ -187,7 +187,11 @@ test("a shown, answered or skipped app card reserves its local night once", () =
 });
 
 type Row = Record<string, unknown>;
-function database(entries: Row[], moments: Row[] = []) {
+function database(
+  entries: Row[],
+  moments: Row[] = [],
+  extra: Record<string, Row[]> = {},
+) {
   let reservations = 0;
   const tables: Record<string, Row[]> = {
     profiles: [
@@ -200,6 +204,7 @@ function database(entries: Row[], moments: Row[] = []) {
       entry,
     })),
     chloe_moments: moments,
+    ...extra,
   };
   const client = {
     from(table: string) {
@@ -334,4 +339,73 @@ test("Sunday endpoint enforces the third review's exact Why question over a mode
   assert.equal(result.question, "");
   assert.equal(result.moment, null);
   assert.equal(db.reservations(), 0);
+});
+
+test("the first Sunday ties completed childhood and strengths answers to this week's recorded energy only", async (t) => {
+  const day = "2026-11-29";
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(day + "T14:00:00Z") });
+  const db = database(
+    [
+      schedule,
+      followup("sunday:1", day),
+      followup("sunday:1:childhood", day),
+      followup("sunday:1:strengths", day),
+      {
+        kind: "story",
+        meta: { period: "onboarding:1:childhood" },
+        body: "I loved blocks.",
+      },
+      {
+        kind: "story",
+        meta: { period: "onboarding:1:strengths" },
+        body: "Building things.",
+      },
+    ],
+    [],
+    {
+      intentions: [
+        { user_id: "owner", id: "a", day, action: "make a birdhouse" },
+        { user_id: "owner", id: "b", day: "2026-11-21", action: "private" },
+      ],
+      check_ins: ["a", "b"].map((intention_id) => ({
+        user_id: "owner",
+        intention_id,
+        outcome: "yes",
+        energy: "lit",
+      })),
+    },
+  );
+  let input;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      input = JSON.parse(JSON.parse(String(init.body)).messages[0].content);
+      return Response.json({
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              pattern: "Building seems to give you energy.",
+            }),
+          },
+        ],
+      });
+    },
+  );
+  const result = await round2Action(
+    db.client as never,
+    db.client as never,
+    "owner",
+    { action: "round2_review" },
+    "key",
+    "test",
+  );
+  assert.deepEqual(input, {
+    childhood: "I loved blocks.",
+    strengths: "Building things.",
+    week: [{ action: "make a birdhouse", energy: "lit", outcome: "yes" }],
+  });
+  assert.equal(result.pattern, "Building seems to give you energy.");
+  assert.equal(result.reflection, "");
 });

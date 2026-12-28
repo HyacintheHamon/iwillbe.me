@@ -2,21 +2,15 @@
 
 An Expo app for finding and living a personal why through small, concrete commitments. Chloe helps a person notice what matters, choose how to show up, then get off the screen. React Native serves iOS/Android and Expo web, with Supabase accounts and an Anthropic-powered guide.
 
-The current implementation follows the supplied **25 November 2026 Round 4 developer pack** and mission workbook. Purpose develops through service, responsibility and lived experience; values matter more than mood; there are no streaks, guilt or pep talks.
+## 28 December 2026 — Round 6
 
-## 26 November — Round 4
+The [Round 6 release notes](docs/releases/2026-12-28-round6.md) cover the December 21 developer pack and mission library v4. The first Today includes a personal read from Chloe. Interests have editable loops, and **My trail** shows what a person has done. Sunday reviews stay visible until complete. A saved night opens on the closing reflection, with editing available until the local day changes.
 
-The [Round 4 release notes](docs/releases/2026-11-26-round4.md) and [PR #9](https://github.com/HyacintheHamon/iwillbe.me/pull/9) record the current behavior, source hashes, validation checkpoint and rollout steps. This branch contains **1,257 missions, 57 books and 44 interest links**, plus **216 night thoughts, of which 207 are eligible**. All 1,152 previous mission records are retained unchanged. Nine night-library entries with source caveats remain excluded.
+The catalogue contains **1,482 missions, 59 books and 47 interest links**. The night library contains **228 thoughts**, including nine withheld for source caveats. See [Install and reminders](docs/web-push.md) for the install flow and the opt-in Web Push scheduler.
 
-Today now has an editable **I will** field, **Set my focus**, three idea cards and **More ideas** to add two. **Use idea** fills the field for review; a separate timing choice saves the focus. The wheels move to **Build an action** in My map, where three five-row wheels combine priority, interest and person/place. My map has six illustrated entries and two groups of interest-discovery suggestions.
+### Earlier releases
 
-Night keeps outcome, energy and an optional note on one screen. Explicit energy is saved for every outcome, including priority-only focuses. Optional obstacle support can offer a smaller step for tomorrow. Goodnight can carry the same focus into tomorrow's editable field without creating a commitment automatically. New interests require an explicit choice before entering My map.
-
-Type checking, lint, 205 unit tests, the local database suite and the web build have passed on the final functional commit. Manual checks in connected Chrome have also exercised the [final isolated Vercel QA preview](https://iwillbe-jnfcd0fvs-snag-live.vercel.app/qa.html) at 390 × 844 and 320 × 568 using fictional data. The [manual review record](docs/releases/2026-11-26-round4.md#manual-chrome-review) includes successful final retests of the five-row wheels, focus-specific time-obstacle suggestion and Goodnight scroll position. The Playwright CLI suite is authored but has not been executed; native behavior and live Chloe/email remain unverified.
-
-**PR #9 was merged and the Round 4 database migrations were applied and verified on 26 November.** [Database activation](docs/releases/2026-11-26-round4.md#database-activation--26-november) records the applied versions and preservation checks. The matching `chloe` function and production frontend deployments remain pending: merging the source did not deploy them. The existing production function/frontend and isolated QA fixture are unchanged. The remaining rollout is to deploy the matching function and publish the normal frontend export. Use the [isolated QA instructions](#isolated-round-4-browser-qa) below for preview testing; the release note distinguishes local checks, manual preview review and live database activation.
-
-### Previous release checkpoints
+[Round 5](docs/releases/2026-11-27-onboarding-v2.md) describes the shorter onboarding. [Round 4](docs/releases/2026-11-26-round4.md) records the November dashboard, check-ins and catalogue rollout.
 
 The [Round 3 notes](docs/releases/2026-11-19-round3.md) record the 19 November catalogue, administrator report and backend activation. [Round 2](docs/releases/2026-11-15-round2.md), the [3 November beta update](docs/beta-feedback-2026-11.md), the [29 October entry update](docs/releases/2026-10-29-beta-entry.md) and the [26 October follow-through release](docs/releases/2026-10-26-followthrough.md) retain earlier implementation and deployment history. Their old screen layouts and version numbers are historical checkpoints.
 
@@ -56,7 +50,7 @@ Story-derived interests, admired people, strengths and values are reviewable pro
 
 A first why can remain **still forming**. Once written, it stays a living draft, supported by real stories and choices. New accepted versions preserve earlier ones. A proposed why never replaces an accepted one automatically.
 
-Morning and night anchors describe what happens just before each check-in and are saved one at a time. Clock setup is optional at the end, so it does not add required steps before the first commitment. Native notification permission is requested explicitly. The web offers a calendar download for reminders that work after the page is closed; the browser itself does not run a background reminder service.
+The first night offers morning and night reminder times. Notifications require an explicit tap. Web Push uses Supabase Cron and the installed service worker. The Sunday review replaces the ordinary morning notification. Native builds use local schedules. A calendar download is available under **Prefer calendar reminders?** in Me. See [installation and reminder setup](docs/web-push.md) before release.
 
 ### Daily check-ins
 
@@ -71,7 +65,7 @@ Morning and night anchors describe what happens just before each check-in and ar
 
 ### My map
 
-Six illustrated entries lead to **My why**, **Who I'm becoming**, **What I'm growing**, **Who I show up for**, **Try something new** and **Future me**. **Build an action** brings the three wheels together. The stored parts remain distinct:
+Six illustrated entries lead to **My why**, **Who I'm becoming**, **What I'm growing**, **Who I show up for**, **My trail** and **Future me**. Find **Try something new** inside **What I'm growing**. **Build an action** brings the three wheels together. The stored parts remain distinct:
 
 | Part                 | Plain names and behavior                                                                                                                                                                            |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -114,21 +108,16 @@ All new entities have stable UUIDs and provenance. Intentions link to interest/v
 
 ## Backend
 
-The [Round 3 release note](docs/releases/2026-11-19-round3.md#backend-activation) records the previous backend activation. The Round 4 database portion was applied to the live Supabase project on 26 November: `20261126153804_round4_night_library.sql` and `20261126153807_round4_mission_catalogue.sql`. The filenames follow the versions assigned by Supabase; their SQL content is unchanged. Live migration history now contains all 15 repository migrations, including the 13 prior versions.
-
-Live checks found exact matches for all 1,257 expected catalogue missions and all 216 night thoughts, with 207 verified and nine `needs_check` thoughts, 57 books and 44 interest links. There were no missing or differing expected records, private mission ID collisions or broken night-history references. Before/after comparisons confirmed that historical missions and private records were preserved. All public tables retain RLS, and the security-advisor findings are unchanged from the existing baseline. See the [database activation record](docs/releases/2026-11-26-round4.md#database-activation--26-november) for scope and the existing findings.
-
-The Round 4 Chloe function and production frontend have not been deployed. Deployment checks after the source merge still found the Round 3 production frontend and active Chloe version 11 from 19 November. For the remaining function release, confirm the linked project, release commit and already-applied migration history, then deploy the matching function:
+Run migrations in version order, then deploy the matching functions. Use the normal Expo production export for Vercel. The optional onboarding preview includes fictional data and must stay isolated.
 
 ```sh
 supabase link --project-ref YOUR_PROJECT_REF
 supabase migration list
 supabase functions deploy chloe --use-api
+supabase functions deploy reminder-push --use-api --no-verify-jwt
 ```
 
-The Round 4 database migrations are already applied; no further application of those two migrations is pending. No `connections` source change is part of Round 4. Deploy the normal frontend export after the matching Chloe function is available, and record those deployment versions and live app results separately in the release notes.
-
-Chloe uses `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in Supabase secrets. The supplied Round 4 current prompt is in `supabase/functions/chloe/master-prompt.ts`, with screen rules and compatibility contracts in `prompt.ts`; its version is `chloe-2026-11-25-round4`. It covers discovery, morning, night, exploration, Sunday, monthly and why conversations.
+Chloe uses `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in Supabase secrets. The Round 6 prompt is in `supabase/functions/chloe/master-prompt.ts`. The response contracts in `prompt.ts` use version `chloe-2026-12-21-round6`. The reminder function handles user and scheduler authentication separately.
 
 Replies are validated structured proposals. The server builds context from the accepted why, dated commitments and reflections, saved discoveries, future pictures, focus preferences, anchors and question status. It uses a longer evidence window for a three-month why revisit and separates old conversation evidence from the active exchange. Exact-question recovery keeps a real question skippable when the model omits its question field; it does not invent a question or combine several. Repeat guards supplement the instructions for deferred and stopped questions.
 
@@ -161,9 +150,9 @@ vercel deploy --prod --scope snag-live
 
 At the release-note checkpoint, `iwillbe.me` and `www.iwillbe.me` are attached and verified in the Vercel project, but public DNS still points at Namecheap parking. The exact required website records and remaining owner actions are recorded in the release note. The project has a 308 redirect from `www` to the apex. Preserve existing email DNS when changing website records; attachment and verification alone do not establish that the custom domain serves the app.
 
-Custom SMTP still needs a provider configuration and real delivery verification. Supabase's default email sender restricts delivery. The dashboard was behind a sign-in wall during this release work; no outbound email was sent. The existing exact redirect allow-list includes the canonical/secondary Vercel `/account` and `/reset-password` routes, localhost:8081 callbacks and the `iwillbe://` native scheme. Add exact callbacks when introducing another domain. Magic-link entry, password fallback and reset are implemented; no six-digit code is promised.
+Custom SMTP still needs a provider configuration and real delivery verification. Supabase's default email sender restricts delivery. No outbound email was sent during the Round 6 checks. The existing exact redirect allow-list includes the canonical/secondary Vercel `/account` and `/reset-password` routes, localhost:8081 callbacks and the `iwillbe://` native scheme. Add exact callbacks when introducing another domain. Magic-link entry, password fallback and reset are implemented; no six-digit code is promised.
 
-`eas.json` contains development, preview and production profiles. Signed builds require the owner's Expo/Apple/Google credentials. Device lock uses Expo Local Authentication with the phone's biometric/device authentication. Native reminders recur daily at phone-local morning and night times and link to the intended screen; returning to the app reconciles reminder settings and the phone timezone. The web downloads two recurring calendar events in the saved profile timezone, with daylight-saving information and links back to the public app. Calendar entries contain no private stories or commitments and are edited or removed in the calendar after import. These are recurring invitations; they do not promise to suppress an event after a check-in is completed.
+`eas.json` contains development, preview and production profiles. Signed builds require the owner's Expo/Apple/Google credentials. Device lock uses Expo Local Authentication with the phone's biometric/device authentication. Native reminders recur daily at phone-local morning and night times and link to the intended screen; returning to the app reconciles reminder settings and the phone timezone. Web Push is opt-in. The calendar fallback downloads two recurring calendar events in the saved profile timezone, with daylight-saving information and links back to the public app. Calendar entries contain no private stories or commitments and are edited or removed in the calendar after import. These are recurring invitations; they do not promise to suppress an event after a check-in is completed.
 
 Signed builds, Face ID, timezone travel behavior, reminder delivery and native cold-start links remain to be tested on real iOS/Android devices. Browser download and calendar-file validation do not prove delivery by a calendar application. On the web, sign-out removes the account cache; a retained guest backup still belongs to that browser.
 
@@ -177,7 +166,7 @@ npm run test:database
 npm run build
 ```
 
-The final functional commit `185a94c8c2ac986ae2739928a5848b1b9c6a6792` passed type checking, lint, 205 unit tests, the local database suite with all 15 migrations and the production web export. GitHub Actions runs [45848742442](https://github.com/HyacintheHamon/iwillbe.me/actions/runs/45848742442) and [45848730819](https://github.com/HyacintheHamon/iwillbe.me/actions/runs/45848730819) both succeeded on that exact commit. Manual connected-Chrome checks on the hosted fictional fixture covered Today, My map, action reminders, discovery, Night energy and obstacles, Goodnight and the next-day prefill; the three final visual/behavior corrections were retested successfully. The [dated release note](docs/releases/2026-11-26-round4.md#verification-checkpoint) records the exact preview and observations. The Playwright CLI suite remains unexecuted. Local database tests use PostgreSQL/PGlite and do not mutate the connected Supabase project.
+See the [Round 6 browser checks](docs/releases/2026-12-28-round6.md#browser-checks). Database tests use PostgreSQL in PGlite and leave the hosted project untouched.
 
 ### Regenerate the Round 4 source data
 

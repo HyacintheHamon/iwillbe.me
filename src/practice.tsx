@@ -7,7 +7,8 @@ import React, {
   useState,
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, AppState, Platform, View } from "react-native";
+import { Startup } from "./loading";
+import { AppState, Platform } from "react-native";
 import type { Session } from "@supabase/supabase-js";
 import * as Crypto from "expo-crypto";
 import { reminderTimezone, syncReminders } from "./reminders";
@@ -68,6 +69,7 @@ type Context = {
         | "revision"
         | "for_whom"
         | "for_me"
+        | "loop_step_id"
         | "mission_id"
         | "mission_step"
         | "source"
@@ -145,6 +147,8 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<Practice>(emptyPractice),
     [session, setSession] = useState<Session | null>(null),
     [loading, setLoading] = useState(true),
+    [bootFailed, setBootFailed] = useState(false),
+    [attempt, setAttempt] = useState(0),
     [initialised, setInitialised] = useState(false),
     [error, setError] = useState(""),
     [reminderError, setReminderError] = useState(""),
@@ -188,7 +192,10 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
       const request = ++generation.current;
       const previousOwner = user.current;
       user.current = s?.user.id;
-      if (!background) setLoading(true);
+      if (!background) {
+        setBootFailed(false);
+        setLoading(true);
+      }
       setError("");
       if (!background) {
         current.current = emptyPractice();
@@ -272,6 +279,7 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
           recordUsage(current.current, s.user.id, "session_started");
         return true;
       } catch (e) {
+        if (request === generation.current && !background) setBootFailed(true);
         if (request === generation.current)
           setError(
             e instanceof Error
@@ -291,9 +299,20 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
   );
   useEffect(() => {
     let alive = true;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (alive) void load(session);
-    });
+    const initialRequest = generation.current;
+    void supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (alive && initialRequest === generation.current)
+          void load(data.session);
+      })
+      .catch(() => {
+        if (alive && initialRequest === generation.current) {
+          setBootFailed(true);
+          setLoading(false);
+        }
+      });
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, s) => {
@@ -308,7 +327,7 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
       alive = false;
       subscription.unsubscribe();
     };
-  }, [load]);
+  }, [load, attempt]);
   const applyRemote = async (
     table: string,
     row: Record<string, unknown> | null,
@@ -678,6 +697,7 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
         current.current.checkIns.some((c) => c.intention_id === existing.id);
       const intention: Intention = {
         source: "typed",
+        loop_step_id: null,
         mission_id: null,
         mission_step: null,
         level: null,
@@ -1102,23 +1122,18 @@ export function PracticeProvider({ children }: { children: React.ReactNode }) {
   }, [initialised]);
   return (
     <Ctx.Provider value={safeValue}>
-      <View style={{ flex: 1, display: loading ? "none" : "flex" }}>
-        {initialised && children}
-      </View>
-      {loading && (
-        <View
-          style={{
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "#F7F6F2",
-            position: "absolute",
-            inset: 0,
-            zIndex: 100,
+      {loading || bootFailed ? (
+        <Startup
+          failed={bootFailed}
+          onRetry={() => {
+            generation.current++;
+            setLoading(true);
+            setBootFailed(false);
+            setAttempt((n) => n + 1);
           }}
-        >
-          <ActivityIndicator color="#48634F" />
-        </View>
+        />
+      ) : (
+        initialised && children
       )}
       <SyncConflictSheet conflict={conflict} choose={chooseConflict} />
     </Ctx.Provider>

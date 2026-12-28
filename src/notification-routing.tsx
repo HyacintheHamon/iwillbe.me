@@ -7,7 +7,10 @@ export function NotificationRouting() {
     if (Platform.OS === "web") return;
     const open = (r: Notifications.NotificationResponse | null) => {
       const url = r?.notification.request.content.data?.url;
-      if (url === "/ritual" || url === "/reflect") router.push(url);
+      if (url === "/" || url === "/ritual" || url === "/reflect") {
+        router.replace(url === "/ritual" ? "/" : url);
+        void Notifications.clearLastNotificationResponseAsync();
+      }
     };
     void Notifications.getLastNotificationResponseAsync().then(open);
     const sub = Notifications.addNotificationResponseReceivedListener(open);

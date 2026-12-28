@@ -28,6 +28,7 @@ export function planChoices(hour: number) {
 export type PendingFocus = {
   text: string;
   source: "typed" | "suggested";
+  loopStepId?: string | null;
   missionId: string | null;
   missionStep: number | null;
   level: Level | null;

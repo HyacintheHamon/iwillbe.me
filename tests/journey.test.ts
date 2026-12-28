@@ -284,6 +284,8 @@ test("monthly reviews wait until a later month; Sunday invitations use the profi
     state: "deferred",
     meta: { period: "week:2026-11-01", next_day: "2026-11-03" },
   });
+  assert.equal(rhythmDue(p, sunday)?.period, "week:2026-11-01");
+  p.entries.at(-1)!.state = "done";
   assert.equal(rhythmDue(p, sunday), null);
 });
 test("why proposals do not replace an accepted why", () => {

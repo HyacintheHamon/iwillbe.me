@@ -31,7 +31,6 @@ import {
 import { priorityName } from "../src/priorities";
 import {
   growingInterests,
-  discoverInterests,
   actionWheelItems,
   interestSteps,
 } from "../src/round4-map";
@@ -52,6 +51,9 @@ import {
 } from "../src/ui";
 import { BrandHeader } from "../src/brand-header";
 import { ScrollWheel } from "../src/scroll-wheel";
+import { LoopPanel } from "../src/loop-panel";
+import { Trail } from "../src/trail";
+import { Compass, TrailTile } from "../src/trail-art";
 import { MapDrawing } from "../src/map-drawings";
 import { recordScreenVisit } from "../src/usage";
 import { missionFeedbackEntry } from "../src/mission-feedback";
@@ -113,7 +115,13 @@ function MyMap() {
   const action = useAction();
   const today = useToday();
   const now = useLocalNow();
-  const params = useLocalSearchParams<{ build?: string; interest?: string }>();
+  const params = useLocalSearchParams<{
+    build?: string;
+    interest?: string;
+    grow?: string;
+  }>();
+  const [trail, setTrail] = useState(false);
+  const [addInterest, setAddInterest] = useState(false);
   const [screen, setScreen] = useState<"map" | "build" | "growing">("map");
   const [panel, setPanel] = useState<"priorities" | "people" | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
@@ -160,7 +168,7 @@ function MyMap() {
     : "";
   const growing =
     interests.find((entry) => entry.id === growingChoice) || interests[0];
-  const growingStage = growing ? interestState(data, growing) : "Want to try";
+
   const builderContext = JSON.stringify([
     session?.user.id,
     today,
@@ -292,10 +300,17 @@ function MyMap() {
     setScreen("build");
   };
   const buildRequest =
-    params.build === "1" ? `build:${params.interest || ""}` : "";
+    params.build === "1"
+      ? `build:${params.interest || ""}`
+      : params.grow
+        ? `grow:${params.grow}`
+        : "";
   if (buildRequest !== handledRequest) {
     setHandledRequest(buildRequest);
-    if (buildRequest) {
+    if (params.grow) {
+      setGrowingChoice(params.grow);
+      setScreen("growing");
+    } else if (buildRequest) {
       startBuild();
       if (params.interest) setWordChoice(`interest:${params.interest}`);
     }
@@ -390,10 +405,7 @@ function MyMap() {
 
   const why = currentWhy(data);
   const people = places;
-  const discovery = discoverInterests(data, [], today);
-  const previewInterests = [...discovery.close, ...discovery.different].map(
-    (idea) => idea.title,
-  );
+
   const displayPriorities = priorities.slice(0, 2);
   const topInterests = activeInterests.slice(0, 3).map((entry) => entry.title);
   const openSelected = (entry: Entry) => {
@@ -402,8 +414,27 @@ function MyMap() {
     setAllIn(false);
   };
 
+  useEffect(() => {
+    if (params.grow) router.setParams({ grow: undefined });
+  }, [params.grow]);
+  if (trail)
+    return (
+      <Trail
+        onBack={() => setTrail(false)}
+        onOpen={(item) => {
+          if (item) setGrowingChoice(item.id);
+          setScreen("growing");
+          setTrail(false);
+          if (!item) {
+            setName("");
+            setAddInterest(true);
+          }
+        }}
+      />
+    );
   return (
     <Page
+      key={screen}
       header={
         screen === "map" ? (
           <BrandHeader
@@ -452,11 +483,11 @@ function MyMap() {
               backgroundColor: C.ink,
               minHeight: 142,
               borderColor: C.ink,
-              paddingRight: 65,
+              paddingRight: 76,
             }}
           >
-            <View style={{ position: "absolute", right: -8, top: -15 }}>
-              <MapDrawing kind="target" size={96} />
+            <View style={{ position: "absolute", right: 12, top: 12 }}>
+              <Compass dark size={58} />
             </View>
             <TileLabel light>My why</TileLabel>
             <Body
@@ -599,29 +630,12 @@ function MyMap() {
             </View>
             <View style={{ flex: 1 }}>
               <Tile
-                label="Try something new"
-                onPress={() => router.push("/explore")}
-                style={{
-                  flex: 1,
-                  backgroundColor: C.white,
-                  borderStyle: "dashed",
-                  borderColor: C.gold,
-                }}
+                label="My trail"
+                onPress={() => setTrail(true)}
+                style={{ flex: 1, backgroundColor: C.white }}
               >
-                <TileLabel>Try something new</TileLabel>
-                <View style={{ alignSelf: "center" }}>
-                  <MapDrawing kind="compass" size={50} />
-                </View>
-                <Body style={{ fontFamily: F.bold }}>
-                  {previewInterests.slice(0, 2).join(", ") ||
-                    "Follow your curiosity"}
-                  {previewInterests.length > 2 && (
-                    <Body style={{ color: C.gold }}>
-                      {" "}
-                      +{previewInterests.length - 2}
-                    </Body>
-                  )}
-                </Body>
+                <Body style={{ fontFamily: F.strong }}>My trail</Body>
+                <TrailTile />
               </Tile>
             </View>
           </View>
@@ -874,72 +888,12 @@ function MyMap() {
                 value={growing.id}
                 onChange={setGrowingChoice}
               />
-              <View style={[s.card, { padding: 16, gap: 10 }]}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <View style={{ gap: 7 }}>
-                    <View style={{ flexDirection: "row", gap: 5 }}>
-                      {[0, 1, 2, 3].map((index) => (
-                        <View
-                          key={index}
-                          style={{
-                            width: 7 + index * 2,
-                            height: 7 + index * 2,
-                            borderRadius: 10,
-                            alignSelf: "flex-end",
-                            backgroundColor:
-                              index <=
-                              [
-                                "Want to try",
-                                "From time to time",
-                                "Into it",
-                                "All in",
-                              ].indexOf(growingStage)
-                                ? C.gold
-                                : C.line,
-                          }}
-                        />
-                      ))}
-                    </View>
-                    <Body style={{ fontSize: 13, color: C.muted }}>
-                      {growingStage}
-                    </Body>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Change stage"
-                    onPress={() => openSelected(growing)}
-                    style={{
-                      borderWidth: 1,
-                      borderColor: C.ink,
-                      borderRadius: 24,
-                      paddingHorizontal: 15,
-                      paddingVertical: 8,
-                    }}
-                  >
-                    <Body style={{ fontFamily: F.strong, fontSize: 14 }}>
-                      Change stage
-                    </Body>
-                  </Pressable>
-                </View>
-                <Button
-                  compact
-                  icon={false}
-                  label={
-                    growingStage === "On pause" ? "Bring it back" : "Next step"
-                  }
-                  onPress={() =>
-                    growingStage === "On pause"
-                      ? openSelected(growing)
-                      : startBuild(growing)
-                  }
-                />
-              </View>
+              <LoopPanel
+                key={growing.id}
+                interest={growing}
+                onStage={() => openSelected(growing)}
+                onTrail={() => setTrail(true)}
+              />
             </>
           ) : (
             <>
@@ -947,13 +901,63 @@ function MyMap() {
               <Body>Your interests will grow here as you explore.</Body>
             </>
           )}
-          <Button
-            compact
-            secondary
-            icon={false}
-            label="+ Add an interest"
-            onPress={() => router.push("/explore")}
-          />
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                secondary
+                label="+ Add an interest"
+                onPress={() => {
+                  setName("");
+                  setAddInterest(true);
+                }}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                secondary
+                label="Try something new"
+                onPress={() => router.push("/explore")}
+              />
+            </View>
+          </View>
+          <Sheet
+            open={addInterest}
+            title="Add an interest"
+            onClose={() => setAddInterest(false)}
+          >
+            <Field
+              label="An interest"
+              placeholder="hosting"
+              value={name}
+              onChangeText={setName}
+              maxLength={80}
+            />
+            <Button
+              label="Add"
+              disabled={!name.trim()}
+              loading={action.busy}
+              onPress={() =>
+                action.run(async () => {
+                  const found = interests.find(
+                    (e) => norm(e.title) === norm(name),
+                  );
+                  const entry =
+                    found ||
+                    (await putEntry(
+                      entryInput("interest", name.trim(), {
+                        state: "want_to_try",
+                      }),
+                    ));
+                  setGrowingChoice(entry.id);
+                  setAddInterest(false);
+                  setName("");
+                })
+              }
+            />
+            <Notice tone="error" text={action.error} />
+          </Sheet>
         </>
       )}
       <Notice text={notice} />

@@ -1,3 +1,7 @@
+import { makeFirstRead } from "./first-read.ts";
+import { sundayHistory, sundayQuestion } from "../_shared/sunday.ts";
+import { supportLevel } from "../_shared/safety.ts";
+import { getLoopContext, suggestLoop } from "./loops.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
 import { MASTER_PROMPT } from "./master-prompt.ts";
 import {
@@ -59,7 +63,7 @@ export async function round2Context(scoped: Client, userId: string) {
     read(
       scoped
         .from("profiles")
-        .select("joined_at,baseline_answers,timezone,faith_tradition")
+        .select("joined_at,baseline_answers,timezone")
         .eq("id", userId)
         .single(),
     ),
@@ -157,12 +161,16 @@ export async function round2Context(scoped: Client, userId: string) {
     day,
     profile,
     ...onboardingFlowContext(entries, day),
+    sunday_reflections: sundayHistory(entries),
     days_since_signup: days,
     why:
       entries.find((e: any) => e.kind === "why" && e.state === "accepted") ||
       "still forming",
     priorities,
     interests,
+    active_loops: entries.some((e: any) => e.meta?.loop)
+      ? await getLoopContext(scoped)
+      : [],
     places,
     someday_items: someday,
     this_year_items: someday.filter(
@@ -324,6 +332,10 @@ export async function round2Action(
   model: string,
 ) {
   const action = body.action;
+  if (action === "round2_loop")
+    return suggestLoop(body, (task, context) =>
+      ask(apiKey, model, task, context),
+    );
   if (action === "round2_moment")
     return {
       moment: await recordMoment(
@@ -335,6 +347,35 @@ export async function round2Action(
         body.hard_day === true,
       ),
     };
+  if (action === "round2_first_read") {
+    const rows = await scoped
+      .from("journey_entries")
+      .select("entry")
+      .eq("user_id", userId)
+      .in("kind", ["why", "value", "interest", "preferences"]);
+    if (rows.error) throw rows.error;
+    return makeFirstRead(
+      (rows.data || []).map((row) => row.entry),
+      body,
+      (task, context) => ask(apiKey, model, task, context),
+    );
+  }
+  if (action === "round2_weekly_step") {
+    const answer = short(body.answer, 2000);
+    const question = short(body.question, 400);
+    const level = supportLevel(answer);
+    if (!answer || !question || level >= 2 || hardDay(answer))
+      return { suppressed: true, support_level: level };
+    const result = await ask(
+      apiKey,
+      model,
+      "Use WEEKLY. Return {step:string, support_level:0|1|2|3}. Turn the answer into one optional concrete real-world step possible this week, in the person's voice after I will. At most 200 characters. No questions, labels, advice, invented facts or promises. If it is a hard week, a difficult season or support level 2 or 3 return an empty step.",
+      { question, answer },
+    );
+    if (result.support_level >= 2 || !short(result.step, 300))
+      return { suppressed: true, support_level: result.support_level };
+    return { step: short(result.step, 300).replace(/^I will\s+/i, "") };
+  }
   if (action === "round2_onboarding") {
     const text = short(body.text, 3000);
     if (!text) return { priorities: [], interests: [] };
@@ -370,7 +411,13 @@ export async function round2Action(
       .slice(0, 10);
     const target = body.day === tomorrow ? tomorrow : today;
     const focus = context.focuses.find((i: any) => i.day === target);
-    if (!focus || focus.source !== "typed" || focus.mission_id || focus.outcome)
+    if (
+      !focus ||
+      focus.source !== "typed" ||
+      focus.loop_step_id ||
+      focus.mission_id ||
+      focus.outcome
+    )
       return { tagged: false };
     const tags = await ask(
       apiKey,
@@ -419,16 +466,82 @@ export async function round2Action(
   if (action === "round2_review") {
     // The first two visited Sundays belong to the app's baseline/discovery
     // cards. This gate also protects old clients and direct endpoint calls.
-    if (context.onboarding_sunday_phase)
+    if (context.onboarding_sunday_phase) {
+      // Only after both discovery answers have been saved, use the actual
+      // energy check-ins to offer one observation. Never add another question.
+      const answered =
+        context.onboarding_sunday_phase === 1 &&
+        ["childhood", "strengths"].every((kind) =>
+          context.onboarding_followups.some(
+            (row: Record<string, unknown>) =>
+              row.followup_key === "sunday:1:" + kind &&
+              row.followup_status === "answered",
+          ),
+        );
+      const week = context.focuses
+        .filter(
+          (f: any) =>
+            f.energy &&
+            f.day <= today &&
+            Date.parse(today) - Date.parse(f.day) < 7 * 86400000 &&
+            ["yes", "partly"].includes(f.outcome),
+        )
+        .map((f: any) => ({
+          action: f.action,
+          energy: f.energy,
+          outcome: f.outcome,
+        }));
+      let pattern = "";
+      if (answered && week.length && !context.last_hard_day) {
+        const stories = await scoped
+          .from("journey_entries")
+          .select("entry")
+          .eq("user_id", userId)
+          .eq("kind", "story");
+        if (stories.error) throw stories.error;
+        const story = (kind: string) =>
+          short(
+            stories.data?.find(
+              (row) => row.entry.meta?.period === "onboarding:1:" + kind,
+            )?.entry.body,
+            2000,
+          );
+        const childhood = story("childhood");
+        const strengths = story("strengths");
+        if (
+          childhood &&
+          strengths &&
+          supportLevel(childhood + " " + strengths) < 2
+        ) {
+          const observation = await ask(
+            apiKey,
+            model,
+            "Use FIRST READ's first Sunday rule. Return {pattern:string}. Tie the childhood and strength answers to this week's energy in one short, tentative observation. No new question or task. No counts. If no pattern is supported or someone is struggling return an empty string.",
+            { childhood, strengths, week },
+          );
+          pattern = short(observation.pattern, 500);
+        }
+      }
       return {
         intro: "Your map can keep taking shape, a little at a time.",
-        pattern: "",
+        pattern,
         reflection: "",
         question: "",
         moment: null,
         target_id: null,
         onboarding_phase: context.onboarding_sunday_phase,
       };
+    }
+    const recent = (day: string, days: number) =>
+      day <= today && Date.parse(today) - Date.parse(day) < days * 86_400_000;
+    const hardWeek =
+      context.summaries.some((s: any) => s.hard_day && recent(s.day, 7)) ||
+      context.focuses.some(
+        (f: any) => recent(f.day, 7) && hardDay(f.reflection),
+      );
+    const hardSeason = context.focuses.some(
+      (f: any) => recent(f.day, 92) && hardDay(f.reflection),
+    );
     const hesitation = hesitationObstacle(
       context.night_obstacles,
       context.focuses,
@@ -440,11 +553,21 @@ export async function round2Action(
     );
     if (
       cached &&
-      !context.last_hard_day &&
+      !hardWeek &&
       !context.onboarding_regular_why_question &&
       (cached.type !== "worst_case" || hesitation)
     )
-      return cached.payload;
+      return {
+        ...cached.payload,
+        reflection: sundayQuestion({
+          history: context.sunday_reflections,
+          day: today,
+          joined: context.profile.joined_at,
+          hardWeek,
+          hardSeason,
+          people: cached.type === "people_question",
+        }),
+      };
     const range = context.seasonal_sunday ? 94 : 7;
     const since = new Date(
       Date.parse(`${today}T12:00:00Z`) - (range - 1) * 86400000,
@@ -471,7 +594,7 @@ export async function round2Action(
         )
       : null;
     let moment: string | null = null;
-    if (!context.last_hard_day) {
+    if (!hardWeek) {
       if (context.onboarding_regular_why_question) moment = null;
       else if (context.seasonal_sunday && allowed("seasonal_look_back"))
         moment = "seasonal_look_back";
@@ -479,17 +602,35 @@ export async function round2Action(
       else if (stuck && allowed("worst_case")) moment = "worst_case";
       else if (context.meaning_to.length && allowed("cost_of_waiting"))
         moment = "cost_of_waiting";
-      else if (allowed("people_question") && context.days_since_signup >= 14)
+      else if (
+        allowed("people_question") &&
+        context.days_since_signup >= 30 &&
+        !context.moments.some(
+          (m: any) =>
+            m.type === "people_question" &&
+            Date.now() - Date.parse(m.asked_at) < 70 * 86_400_000,
+        )
+      )
         moment = "people_question";
     }
+    const reflection = sundayQuestion({
+      day: today,
+      history: context.sunday_reflections,
+      joined: context.profile.joined_at,
+      hardWeek,
+      hardSeason,
+      regularWhy: context.onboarding_regular_why_question,
+      people: moment === "people_question",
+    });
     const result = await ask(
       apiKey,
       model,
-      "Write the Sunday review as {intro:string,pattern:string,reflection:string,question:string}. Intro 1–2 specific lines about lived evidence only. Pattern is one supported observation as a question; empty if no pattern. No counts, streaks, missed days or empty promises. Reflection is one why question or best-part question; if onboarding_regular_why_question is supplied, use it verbatim and introduce no rare moment. If selected moment is people_question ask Who lifted you up this week? If worst_case or cost_of_waiting use its exact master-prompt question for the supplied target. Worst-case is allowed only for the supplied explicit hesitation obstacle, never based on unfinished work alone. Never introduce other rare moments. Seasonal review includes a line on what grew. Near 2 months, compare the earliest available week and now only when evidence supports it. The app separately presents the two groups of three interests; do not add a competing suggestions list.",
+      "Write the Sunday review as {intro:string,pattern:string,reflection:string,question:string}. Intro 1–2 specific lines about lived evidence only. Pattern is one supported observation as a question; empty if no pattern. No counts, streaks, missed days or empty promises. Use the supplied selected_reflection verbatim. It accounts for profile.joined_at and sunday_reflections, the dated record of prior prompts. Do not select or repeat a different question. If worst_case or cost_of_waiting use its exact master-prompt question for the supplied target. Worst-case is allowed only for the supplied explicit hesitation obstacle, never based on unfinished work alone. Never introduce other rare moments. Seasonal review includes a line on what grew. Near 2 months, compare the earliest available week and now only when evidence supports it. The app separately presents the two groups of three interests; do not add a competing suggestions list.",
       {
         ...context,
         lived,
         selected_moment: moment,
+        selected_reflection: reflection,
         hesitation_obstacle: hesitation,
         target: stuck || context.meaning_to[0] || null,
       },
@@ -509,12 +650,7 @@ export async function round2Action(
     const review = {
       intro: short(result.intro, 800),
       pattern: short(result.pattern, 500),
-      reflection:
-        context.onboarding_regular_why_question ||
-        (moment === "people_question"
-          ? "Who lifted you up this week?"
-          : short(result.reflection, 400) ||
-            "What was the best part of your week?"),
+      reflection,
       question:
         moment === "worst_case"
           ? "What's the worst that could realistically happen if you tried?"

@@ -1,3 +1,4 @@
+import { noteMissingLadder } from "./missing-ladder";
 import { useEffect, useRef, useState } from "react";
 import { placePhrase } from "../supabase/functions/_shared/places";
 import { supabase } from "./supabase";
@@ -91,6 +92,7 @@ export function useFocusMission(
       return;
     }
     setFailure(null);
+    if (kind === "interest") noteMissingLadder(where || tag);
     void supabase.functions
       .invoke("chloe", {
         body: {

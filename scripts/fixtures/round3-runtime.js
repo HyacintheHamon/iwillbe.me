@@ -419,9 +419,17 @@
     persist();
     return rows;
   }
+  let failOnce = query.get("qaFailure");
   async function handle(url, method, headers, input) {
     const path = url.pathname,
       name = path.split("/").at(-1);
+    if ((name === "profiles" && method === "GET" && failOnce === "startup" && !sessionStorage.getItem("qa.retried"))
+      || (name === "check_ins" && method === "POST" && failOnce === "save")) {
+      if(failOnce === "startup") sessionStorage.setItem("qa.retried","1");
+      failOnce=null;
+      return error("Simulated outage", "QA_OFFLINE", 400);
+    }
+    if (name==="note_missing_ladder") return reply(null);
     if (path.startsWith("/auth/")) {
       if (name === "logout") {
         store.signedIn = false;
@@ -466,6 +474,32 @@
           support_level: 0,
         });
       }
+      if (action === "round2_loop") {
+        const hosting = /host|brunch|cook/i.test(input.interest + " " + input.goal);
+        const plan = hosting
+          ? ["Text three friends", "Choose the brunch day", "Plan the menu", "Host the brunch"]
+          : input.ladder?.length
+            ? input.ladder
+            : ["Ask a friend to join you", "Choose a place to meet", "Try it together"];
+        const choices = {
+          plan,
+          fill: [plan[input.position] || "Invite a friend to join you"],
+          harder: [hosting ? "Call three friends and agree on a brunch date" : "Spend twenty minutes practising together"],
+          swap: [hosting ? "Ask a friend to bring the coffee" : "Meet a friend to practice together"],
+          split: hosting ? ["Choose two guests", "Text them the plan"] : ["Choose a place nearby", "Invite a friend to join you there"],
+        };
+        return reply({ steps: choices[input.mode].map((text) => ({ text, minutes: 10 })) });
+      }
+      if (action === "round2_first_read")
+        return reply(input.correction ? {
+          read: "Maybe it’s the space to draw together that matters most.",
+          idea: "draw with someone for ten minutes",
+        } : {
+          read: "Can I share something I noticed? Your choices point to quiet time together. Does that land, or am I off?",
+          idea: "spend ten minutes together with phones put away",
+        });
+      if (action === "round2_weekly_step")
+        return reply({ step: "save a short walk with a friend for Tuesday" });
       if (action === "round2_onboarding")
         return reply({
           priorities: ["kind", "patient"],
@@ -534,6 +568,7 @@
       );
     }
     if (path.includes("/rpc/")) {
+      if (name === "note_missing_ladder") return reply(null);
       if (name === "get_early_access_report")
         return scenario === "admin-allowed"
           ? reply(sampleReport(input.p_week_start))

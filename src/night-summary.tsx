@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
+import { withDeadline } from "./night-thought";
 import { supabase } from "./supabase";
 import { usePractice } from "./practice";
 import { useToday } from "./use-today";
@@ -13,7 +14,9 @@ import {
 export function NightSummary({
   reflection,
   allowDiscovery = true,
+  onReady,
 }: {
+  onReady?: () => void;
   reflection: string;
   allowDiscovery?: boolean;
 }) {
@@ -38,21 +41,31 @@ export function NightSummary({
   );
   useEffect(() => {
     let live = true;
-    void supabase.functions
-      .invoke("chloe", { body: { action: "round2_summarize", reflection } })
+    void withDeadline(
+      supabase.functions.invoke("chloe", {
+        body: { action: "round2_summarize", reflection },
+      }),
+      14000,
+    )
       .then((r) => {
         if (!live) return;
-        if (r.error || r.data?.error) setError(true);
+        if (r.error || r.data?.error || !r.data?.summary) setError(true);
         else {
           setSummary(r.data?.summary || "");
           setHard(!!r.data?.hard_day || !!r.data?.suppressed);
           setError(false);
         }
+      })
+      .catch(() => {
+        if (live) setError(true);
+      })
+      .finally(() => {
+        if (live) onReady?.();
       });
     return () => {
       live = false;
     };
-  }, [reflection, retry]);
+  }, [reflection, retry, onReady]);
   const move = (state: string) =>
     action.run(async () => {
       if (interest)
@@ -71,10 +84,13 @@ export function NightSummary({
           <Body>{summary}</Body>
         </View>
       ) : error ? (
-        <TextButton
-          label="Ask Chloe to reflect on this"
-          onPress={() => setRetry((x) => x + 1)}
-        />
+        <>
+          <Body>Your reflection is saved. You can leave today here.</Body>
+          <TextButton
+            label="Ask Chloe to reflect on this"
+            onPress={() => setRetry((x) => x + 1)}
+          />
+        </>
       ) : null}
       {summary &&
         allowDiscovery &&

@@ -31,6 +31,7 @@ export type Intention = {
   person: string;
   for_whom?: string;
   for_me?: boolean;
+  loop_step_id?: string | null;
   mission_id?: string | null;
   mission_step?: number | null;
   source?: "typed" | "suggested";

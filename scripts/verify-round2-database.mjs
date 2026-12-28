@@ -72,7 +72,29 @@ for (const file of (await readdir(dir))
     ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'with my sister'),
     ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'at work');
   `);
+  const isV4 = file.endsWith("_round6_mission_catalogue.sql");
+  const beforeV4 = isV4 ? await round4Snapshot() : null;
   await db.exec(migration);
+  if (isV4) {
+    const after = await round4Snapshot();
+    assert.deepEqual(after.intentions, beforeV4.intentions);
+    assert.deepEqual(after.checkins, beforeV4.checkins);
+    assert.equal(
+      Object.keys(after.missions).length -
+        Object.keys(beforeV4.missions).length,
+      198,
+    );
+    let rewrites = 0;
+    for (const [id, mission] of Object.entries(beforeV4.missions)) {
+      if (/^LR-I(0[1-9]|1[0-9]|2[0-3])-1[abc]$/.test(id)) {
+        assert.notEqual(after.missions[id].mission_text, mission.mission_text);
+        rewrites++;
+      } else assert.deepEqual(after.missions[id], mission);
+    }
+    assert.equal(rewrites, 69);
+    await db.exec(migration);
+    assert.deepEqual(await round4Snapshot(), after);
+  }
   if (migratingPlaces) {
     await db.exec(`insert into places(user_id, label) values
       ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'with my sister')
@@ -172,10 +194,10 @@ assert.deepEqual(
   await one(
     `select count(*)::int total,count(*) filter(where type='learn')::int learn,count(*) filter(where id like 'SD-%')::int someday from missions where active and user_id is null`,
   ),
-  { total: 1284, learn: 183, someday: 15 },
+  { total: 1482, learn: 186, someday: 15 },
 );
 assert.equal((await one("select count(*)::int n from learning_shelf")).n, 59);
-assert.equal((await one("select count(*)::int n from interest_links")).n, 44);
+assert.equal((await one("select count(*)::int n from interest_links")).n, 47);
 assert.deepEqual(
   (
     await db.query(
@@ -187,6 +209,16 @@ assert.deepEqual(
 await db.exec(
   `insert into places(user_id,label) values('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','private place');insert into someday_items(id,user_id,text,horizon) values('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','Private dream','this_year');set role authenticated;select set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',false);`,
 );
+await db.exec(
+  "select note_missing_ladder(' Stained Glass '), note_missing_ladder('stained  glass'), note_missing_ladder('hiking')",
+);
+await assert.rejects(() => db.query("select * from missing_ladders"));
+await db.exec("reset role");
+assert.deepEqual(
+  (await db.query("select interest,requests::int from missing_ladders")).rows,
+  [{ interest: "stained glass", requests: 2 }],
+);
+await db.exec("set role authenticated");
 assert.equal((await one("select count(*)::int n from places")).n, 0);
 assert.equal((await one("select count(*)::int n from someday_items")).n, 0);
 await assert.rejects(() =>

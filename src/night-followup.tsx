@@ -47,6 +47,7 @@ export function NightFollowupCard({
   const [ready, setReady] = useState(!!openQuestion);
   const [done, setDone] = useState(false);
   const [choice, setChoice] = useState("");
+  const [calendar, setCalendar] = useState(false);
   const [calendarAdded, setCalendarAdded] = useState(false);
   const [reserveError, setReserveError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -151,19 +152,22 @@ export function NightFollowupCard({
     onDone?.();
   };
 
-  const reminders = () =>
+  const reminders = (enable: boolean) =>
     action.run(async () => {
       if (![morning, night].every(validReminderTime))
         throw new Error("Choose a morning time and a night time.");
       const timezone =
         Platform.OS === "web" ? profile.current.timezone : phoneTimeZone();
-      profile.current = await saveProfile({
-        ...profile.current,
-        morning_time: morning,
-        evening_time: night,
-        timezone,
-      });
-
+      const saveTimes = async () => {
+        profile.current = await saveProfile({
+          ...profile.current,
+          morning_time: morning,
+          evening_time: night,
+          timezone,
+        });
+      };
+      if (enable) await scheduleReminders(morning, night, saveTimes);
+      else await saveTimes();
       await finish();
     });
 
@@ -233,44 +237,47 @@ export function NightFollowupCard({
             onChange={setMorning}
           />
           <ReminderTimePicker label="Night" value={night} onChange={setNight} />
-          <Body>
-            Want a nudge so you don&apos;t miss it? Add these to your calendar.
-          </Body>
           <Button
-            secondary
-            label="Add to my calendar"
+            label="Turn on reminders"
+            loading={action.busy}
+            onPress={() => reminders(true)}
+          />
+          <TextButton
+            label="Save times only"
             disabled={action.busy}
-            onPress={() =>
-              action.run(async () => {
-                await downloadReminderCalendar(
-                  morning,
-                  night,
-                  Platform.OS === "web"
-                    ? profile.current.timezone
-                    : phoneTimeZone(),
-                );
-                setCalendarAdded(true);
-              })
-            }
+            onPress={() => reminders(false)}
           />
           <Body style={{ fontSize: 13 }}>
             You can change this anytime on the Me page.
           </Body>
+          <TextButton
+            label="Prefer calendar reminders?"
+            onPress={() => setCalendar(!calendar)}
+          />
+          {calendar && (
+            <Button
+              secondary
+              label="Download my calendar reminders"
+              disabled={action.busy}
+              onPress={() =>
+                action.run(async () => {
+                  await downloadReminderCalendar(
+                    morning,
+                    night,
+                    Platform.OS === "web"
+                      ? profile.current.timezone
+                      : phoneTimeZone(),
+                  );
+                  setCalendarAdded(true);
+                })
+              }
+            />
+          )}
           {calendarAdded && (
             <Body>
               Open the file in your calendar and accept the reminders.
             </Body>
           )}
-          {Platform.OS !== "web" && (
-            <TextButton
-              label="Turn on phone reminders"
-              disabled={action.busy}
-              onPress={() =>
-                action.run(() => scheduleReminders(morning, night, data))
-              }
-            />
-          )}
-          <Button label="Save" onPress={reminders} loading={action.busy} />
         </>
       )}
       {task.kind === "places" && (

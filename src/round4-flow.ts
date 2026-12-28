@@ -363,7 +363,7 @@ export function todayIdeas(
           label: context.interest,
           stage: context.stage,
           kind: "interest",
-          text: `Find a first step in ${context.interest}`,
+          text: `Chloe is finding an idea for ${context.interest}…`,
           suggestedInterest: context.interest,
           pending: {
             text: "",

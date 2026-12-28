@@ -25,6 +25,7 @@ import {
 } from "../supabase/functions/_shared/mission-recommendations";
 import oldMissions from "../data/round4/missions.json";
 import source from "../data/round5/source.json";
+import v2Missions from "../data/round5/missions.json";
 
 const day = "2026-11-27";
 const now = new Date(`${day}T10:00:00Z`);
@@ -67,9 +68,9 @@ const fake = (
 });
 
 test("v2 catalogue keeps historical text and IDs, with only the 24 approved joyful retags", () => {
-  assert.equal(MISSIONS.length, 1284);
+  assert.equal(v2Missions.length, 1284);
   assert.equal(LEARNING_SHELF.length, 59);
-  const current = new Map(MISSIONS.map((mission) => [mission.id, mission]));
+  const current = new Map(v2Missions.map((mission) => [mission.id, mission]));
   let changed = 0;
   for (const old of oldMissions) {
     const mission = current.get(old.id)!;
@@ -82,15 +83,15 @@ test("v2 catalogue keeps historical text and IDs, with only the 24 approved joyf
   }
   assert.equal(changed, 24);
   assert.equal(
-    MISSIONS.filter((mission) => mission.ages?.includes("adults")).length,
+    v2Missions.filter((mission) => mission.ages?.includes("adults")).length,
     9,
   );
   assert.equal(
-    MISSIONS.filter((mission) => mission.id.startsWith("BE-JOY-")).length,
+    v2Missions.filter((mission) => mission.id.startsWith("BE-JOY-")).length,
     15,
   );
   assert.equal(
-    MISSIONS.filter((mission) => mission.id.startsWith("LR-P39-")).length,
+    v2Missions.filter((mission) => mission.id.startsWith("LR-P39-")).length,
     3,
   );
   assert.equal(source.removed_missions, 0);

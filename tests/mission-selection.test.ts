@@ -49,10 +49,14 @@ const mission = (
   ...overrides,
 });
 
-test("Round 3 retains every historical ID and imports all new age and theme data", () => {
+test("Historical IDs and age data survive the approved learning rewrites", () => {
   for (const old of oldCatalogue) {
     const current = MISSIONS.find((m) => m.id === old.id);
     assert.ok(current, old.id);
+    if (/^LR-I[0-9][0-9]-1[abc]$/.test(old.id)) {
+      assert.notEqual(current.mission_text, old.mission_text);
+      continue;
+    }
     assert.equal(current.mission_text, old.mission_text);
     assert.equal(current.first_step, old.first_step);
   }

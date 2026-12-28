@@ -57,6 +57,7 @@
     "test:entry": "node scripts/verify-entry.mjs",
     "missions:import": "node --import tsx scripts/import-missions.ts",
     "test:database": "node scripts/verify-round2-database.mjs",
+    "test:round6": "node scripts/verify-first-read.mjs && node scripts/verify-round6.mjs && node scripts/verify-loops.mjs && node --import tsx scripts/verify-reminder-push.mjs",
     "test:browser:legacy": "node scripts/verify-entry.mjs && node scripts/verify-ui.mjs && node scripts/verify-guidance.mjs && node scripts/verify-onboarding.mjs && node scripts/verify-chloe.mjs && node scripts/verify-sync.mjs && node scripts/verify-auth.mjs"
   },
   "private": true

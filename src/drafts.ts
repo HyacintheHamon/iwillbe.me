@@ -24,9 +24,18 @@ export function useDraft<T>(key: string, initial: T) {
     lease.current = { key, token: store.lease(key) };
     const token = lease.current.token;
     const editAtStart = edits.current;
+    let timer: ReturnType<typeof setTimeout>;
     void (async () => {
       try {
-        const saved = await store.read(key, token);
+        const saved = await Promise.race([
+          store.read(key, token),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("Draft read timeout")),
+              10000,
+            );
+          }),
+        ]);
         if (
           mounted &&
           store.valid(key, token) &&
@@ -50,10 +59,13 @@ export function useDraft<T>(key: string, initial: T) {
           setState(restored);
           setError("Your draft could not be restored on this device.");
         }
+      } finally {
+        clearTimeout(timer!);
       }
     })();
     return () => {
       mounted = false;
+      clearTimeout(timer);
     };
   }, [key]);
   const update = (patch: Partial<T>) => {

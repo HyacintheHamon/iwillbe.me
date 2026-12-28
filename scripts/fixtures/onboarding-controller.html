@@ -8,7 +8,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
-    <title>Onboarding · Isolated QA</title>
+    <title>Round 6 · Isolated QA</title>
     <style>
       * {
         box-sizing: border-box;
@@ -170,11 +170,12 @@
     <main id="layout">
       <section class="controls" aria-label="QA controls">
         <span class="badge">Isolated QA · Fictional data</span>
-        <h1>One-minute onboarding</h1>
+        <h1>iwillbe.me · Round 6</h1>
         <p>
-          Explore the five opening screens and the later questions with a
-          fictional account. Choices persist in this local preview. Live
-          Supabase, AI and external calls are blocked.
+          Use a new account for Chloe’s first read. Choose an existing account
+          to open My map and My trail or to try the Sunday review. Answers stay
+          in this browser. Chloe’s replies are examples and no reminders are
+          sent.
         </p>
         <h2>Scenarios</h2>
         <div id="scenarios" class="choices">
@@ -198,6 +199,7 @@
           <button data-path="/reflect">Night</button>
           <button data-path="/galaxy">My map</button>
           <button data-path="/rhythms">Sunday review</button>
+          <button data-path="/settings">Me</button>
           <button data-path="/questions">Open questions</button>
           <button data-path="/account">Account</button>
         </div>
@@ -259,13 +261,13 @@ Waiting for the app…</pre>
         const settings = {
           new: {
             path: "/onboarding",
-            clock: "2026-11-27T14:00:00Z",
-            text: "November 27, 9 am in New York. A newly joined account starts at Welcome with no priorities, interests, why or baseline. Morning and evening reminders begin at 08:00 and 21:00. Complete onboarding, save a focus, then move to Night or the next Sunday.",
+            clock: "2026-12-11T14:00:00Z",
+            text: "December 11, 9 am in New York. A newly joined account starts at Welcome with no priorities, interests, why or baseline. Morning and evening reminders begin at 08:00 and 21:00. Complete onboarding, save a focus, then move to Night or the next Sunday.",
           },
           morning: {
             path: "/",
-            clock: "2026-11-27T14:00:00Z",
-            text: "November 27, 9 am in New York. An existing account has five priorities, four interests, a saved why and a baseline. Today starts without a focus. Use this scenario to check compatibility with an established map.",
+            clock: "2026-12-11T14:00:00Z",
+            text: "December 11, 9 am in New York. An existing account has seven priorities, five interests, a saved why and a baseline. Today starts without a focus. Use this scenario to check compatibility with an established map.",
           },
         };
         const query = new URLSearchParams(location.search);
@@ -492,13 +494,7 @@ Waiting for the app…</pre>
           date.setUTCHours(mode === "evening" ? 23 : 14, 0, 0, 0);
           clock = date.toISOString();
           qa.advanceTo(clock);
-          open(
-            mode === "evening"
-              ? "/reflect"
-              : mode === "sunday"
-                ? "/rhythms"
-                : "/",
-          );
+          open(mode === "evening" ? "/reflect" : "/");
         }
         document
           .getElementById("scenarios")
