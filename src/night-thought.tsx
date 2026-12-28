@@ -14,7 +14,7 @@ import { useToday } from "./use-today";
 import { draftKey, useDraft } from "./drafts";
 import { entryInput } from "./journey";
 
-function withDeadline<T>(
+export function withDeadline<T>(
   task: PromiseLike<T>,
   milliseconds: number,
 ): Promise<T> {
@@ -39,7 +39,9 @@ function withDeadline<T>(
 export function NightThought({
   reflection = "",
   children,
+  onReady,
 }: {
+  onReady?: () => void;
   reflection?: string;
   children?: React.ReactNode;
 }) {
@@ -152,6 +154,9 @@ export function NightThought({
       active = false;
     };
   }, [key, owner, today, reflection, level, ready]);
+  useEffect(() => {
+    if (thought || Math.max(level, serverLevel) >= 2) onReady?.();
+  }, [thought, level, serverLevel, onReady]);
   if (Math.max(level, serverLevel) >= 2)
     return <SupportNotice level={Math.max(level, serverLevel)} />;
   if (!thought)

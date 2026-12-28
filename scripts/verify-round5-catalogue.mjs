@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 const db = new PGlite();
 const root = new URL("../", import.meta.url);
 const directory = new URL("supabase/migrations/", root);
-const target = "20261128013101_round5_mission_catalogue.sql";
+const target = "20261228084948_round5_mission_catalogue.sql";
 const metadata = JSON.parse(
   await readFile(new URL("data/round5/source.json", root), "utf8"),
 );

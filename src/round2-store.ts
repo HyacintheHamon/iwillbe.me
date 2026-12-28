@@ -44,10 +44,10 @@ export function useRound2() {
         .eq("user_id", owner)
         .order("day", { ascending: false })
         .limit(8),
-    ]);
+    ]).catch(() => null);
     if (liveOwner.current !== owner) return;
-    const failure = results.find((x) => x.error);
-    if (failure) {
+    const failure = results?.find((x) => x.error);
+    if (!results || failure) {
       setError("Your map could not load. Please try again.");
       return;
     }

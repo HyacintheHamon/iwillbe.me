@@ -1,7 +1,7 @@
 import { FAITH_TRADITIONS } from "../src/priorities";
 import { withAccount } from "../src/access-gate";
-import React, { useState } from "react";
-import { ActivityIndicator, Platform, Share, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, Platform, Share, Switch, View } from "react-native";
 import { router } from "expo-router";
 import { entryInput, entriesOf } from "../src/journey";
 import { setDeviceLock } from "../src/privacy-lock";
@@ -10,10 +10,12 @@ import { supabase } from "../src/supabase";
 import {
   cancelReminders,
   scheduleReminders,
+  remindersEnabled,
   downloadReminderCalendar,
   phoneTimeZone,
 } from "../src/reminders";
 import { validReminderTime, validTimeZone } from "../src/reminder-calendar";
+import { InstallRow } from "../src/home-install";
 import { ReminderTimePicker } from "../src/reminder-time-picker";
 import { draftKey, useDraft } from "../src/drafts";
 import { exportPractice } from "../src/export-practice";
@@ -64,6 +66,46 @@ function Settings() {
   const [reminderRevision, setReminderRevision] = useState(
     data.profile.revision ?? 0,
   );
+  const [notifications, setNotifications] = useState<boolean | null>(null);
+  const [calendar, setCalendar] = useState(false);
+  useEffect(() => {
+    let live = true;
+    remindersEnabled().then(
+      (enabled) => {
+        if (live) setNotifications(enabled);
+      },
+      () => {
+        if (!live) return;
+        setNotifications(false);
+        setFeedback((previous) => ({
+          ...previous,
+          reminders: {
+            text: "Couldn’t load your notification settings.",
+            error: true,
+          },
+        }));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [session?.user.id]);
+  const zone = Platform.OS === "web" ? timezone : phoneTimeZone();
+  const saveTimes = async () => {
+    if (![morning, evening].every(validReminderTime))
+      throw new Error("Choose a morning time and a night time.");
+    if (!validTimeZone(zone))
+      throw new Error("Choose a timezone such as America/New_York.");
+    const saved = await saveProfile({
+      ...data.profile,
+      revision: reminderRevision,
+      morning_time: morning,
+      evening_time: evening,
+      timezone: zone,
+    });
+    setReminderRevision(saved.revision ?? 0);
+    updateProfile({ revision: saved.revision });
+  };
   const dirty = ["display_name", "north_star", "faith_tradition"].some(
     (key) =>
       JSON.stringify(profile[key as keyof typeof profile]) !==
@@ -148,6 +190,7 @@ function Settings() {
   return (
     <Page header={<BrandHeader />}>
       <Title>Me</Title>
+      <InstallRow />
       <View style={s.wrap}>
         <Chip
           label="My membership"
@@ -327,6 +370,7 @@ function Settings() {
                   onboarded: true,
                 });
                 updateProfile({ revision: saved.revision });
+                setReminderRevision(saved.revision ?? 0);
               },
               "Your preferences are saved.",
             )
@@ -343,23 +387,46 @@ function Settings() {
         <Title style={{ fontSize: 24, lineHeight: 30 }}>
           A gentle reminder
         </Title>
+        <View style={[s.row, { justifyContent: "space-between" }]}>
+          <Body>Notifications</Body>
+          <Switch
+            accessibilityLabel="Notifications"
+            value={!!notifications}
+            disabled={notifications === null || !!busy}
+            trackColor={{ true: "#C4410E" }}
+            onValueChange={(enabled) =>
+              run(
+                "reminders",
+                async () => {
+                  if (enabled) {
+                    if (!validTimeZone(zone))
+                      throw new Error(
+                        "Choose a timezone such as America/New_York.",
+                      );
+                    await scheduleReminders(morning, evening, saveTimes);
+                    setCalendar(false);
+                  } else await cancelReminders();
+                  setNotifications(enabled);
+                },
+                enabled
+                  ? "Your reminders are set on this phone."
+                  : "Reminders are off.",
+              )
+            }
+          />
+        </View>
+        <ReminderTimePicker
+          label="Morning"
+          value={morning}
+          onChange={setMorning}
+        />
+        <ReminderTimePicker
+          label="Night"
+          value={evening}
+          onChange={setEvening}
+        />
         {Platform.OS === "web" ? (
           <>
-            <Body>
-              Add two gentle daily reminders to your calendar. They can reach
-              you when this page is closed, through your calendar’s
-              notifications.
-            </Body>
-            <ReminderTimePicker
-              label="Morning"
-              value={morning}
-              onChange={setMorning}
-            />
-            <ReminderTimePicker
-              label="Night"
-              value={evening}
-              onChange={setEvening}
-            />
             <Field
               label="TIMEZONE"
               value={timezone}
@@ -372,101 +439,55 @@ function Settings() {
               onPress={() => setTimezone(phoneTimeZone())}
             />
             <Body style={{ fontSize: 13 }}>
-              Your check-in days use this timezone too. Only the two generic
-              reminders go into the calendar; your stories and commitments stay
-              here. After importing, you can change or remove the reminders in
-              your calendar.
+              Your check-in days use this timezone too. Web reminders go to the
+              last browser you enabled.
             </Body>
-            <Button
-              secondary
-              label="Download my calendar reminders"
-              loading={busy === "reminders"}
-              disabled={!!busy}
-              onPress={() =>
-                run(
-                  "reminders",
-                  async () => {
-                    if (![morning, evening].every(validReminderTime))
-                      throw new Error("Use a time like 08:00 or 20:30.");
-                    if (!validTimeZone(timezone))
-                      throw new Error(
-                        "Choose a timezone such as America/New_York.",
-                      );
-                    const savedProfile = await saveProfile({
-                      ...data.profile,
-                      revision: reminderRevision,
-                      morning_time: morning,
-                      evening_time: evening,
-                      timezone,
-                    });
-                    setReminderRevision(savedProfile.revision ?? 0);
-                    await downloadReminderCalendar(morning, evening, timezone);
-                  },
-                  "Open the downloaded file in your calendar and accept the reminders. Enable calendar notifications to receive them.",
-                )
-              }
-            />
           </>
         ) : (
+          <Body>
+            Your reminders and check-in days follow this phone’s local time,
+            including when you travel.
+          </Body>
+        )}
+        <Button
+          secondary
+          label="Save times"
+          loading={busy === "reminders"}
+          disabled={!!busy || notifications === null}
+          onPress={() =>
+            run(
+              "reminders",
+              () =>
+                notifications
+                  ? scheduleReminders(morning, evening, saveTimes, false)
+                  : saveTimes(),
+              "Your check-in times are saved.",
+            )
+          }
+        />
+        {notifications === false && (
           <>
-            <Body>
-              Your reminders and check-in days follow this phone’s local time,
-              including when you travel. We’ll ask permission when you turn
-              reminders on.
-            </Body>
-            <ReminderTimePicker
-              label="Morning"
-              value={morning}
-              onChange={setMorning}
-            />
-            <Field
-              label="EVENING · HH:MM"
-              value={evening}
-              onChangeText={setEvening}
-              maxLength={5}
-            />
-            <Button
-              secondary
-              label="Set my reminders"
-              loading={busy === "reminders"}
-              disabled={!!busy}
-              onPress={() =>
-                run(
-                  "reminders",
-                  async () => {
-                    const savedProfile = await saveProfile({
-                      ...data.profile,
-                      revision: reminderRevision,
-                      morning_time: morning,
-                      evening_time: evening,
-                      timezone: phoneTimeZone(),
-                    });
-                    setReminderRevision(savedProfile.revision ?? 0);
-                    await scheduleReminders(morning, evening, data);
-                  },
-                  "Your reminders are set on this phone.",
-                )
-              }
-            />
-            <Button
-              secondary
-              label="Download my calendar reminders"
-              disabled={!!busy}
-              onPress={() =>
-                run(
-                  "reminders",
-                  () =>
-                    downloadReminderCalendar(morning, evening, phoneTimeZone()),
-                  "Open the file in your calendar to accept the reminders.",
-                )
-              }
-            />
             <TextButton
-              label="Turn reminders off"
-              onPress={() =>
-                run("reminders", cancelReminders, "Reminders are off.")
-              }
+              label="Prefer calendar reminders?"
+              onPress={() => setCalendar(!calendar)}
             />
+            {calendar && (
+              <Button
+                secondary
+                label="Download my calendar reminders"
+                disabled={!!busy}
+                onPress={() =>
+                  run(
+                    "reminders",
+                    async () => {
+                      await saveTimes();
+                      await downloadReminderCalendar(morning, evening, zone);
+                    },
+                    "Open the file in your calendar to accept the reminders.",
+                  )
+                }
+              />
+            )}
           </>
         )}
         {note("reminders")}

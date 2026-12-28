@@ -1,3 +1,4 @@
+import { noteMissingLadder } from "./missing-ladder";
 import { placePhrase } from "../supabase/functions/_shared/places";
 import { useEffect, useState } from "react";
 import { usePractice } from "./practice";
@@ -121,6 +122,7 @@ export async function requestAlternativeMissionFamily(input: {
   const session = authentication.data.session;
   if (authentication.error || session?.user.id !== input.ownerId)
     throw new Error("Your account changed. Please choose an idea again.");
+  if (input.kind === "interest") noteMissingLadder(input.where || input.tag);
   const reply = await supabase.functions.invoke("chloe", {
     headers: { Authorization: `Bearer ${session.access_token}` },
     body: {

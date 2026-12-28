@@ -2,7 +2,7 @@ import { placeKey } from "../supabase/functions/_shared/places";
 import type { Practice } from "./domain";
 import type { FocusType, Level, Round2Mission, Someday } from "./round2";
 import { priorityName } from "./priorities";
-import catalogue from "../data/round5/missions.json";
+import catalogue from "../data/round6/missions.json";
 import { missionSignals, missionRecommendationPool } from "./mission-feedback";
 import {
   missionAffinity,

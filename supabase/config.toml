@@ -21,3 +21,8 @@ content_path = "./supabase/templates/email_change.html"
 [auth.email.template.recovery]
 subject = "Reset your iwillbe.me password"
 content_path = "./supabase/templates/recovery.html"
+
+[functions.reminder-push]
+# Public-key requests verify the current user. Delivery requires the separate
+# high-entropy Vault token sent exclusively by the database scheduler.
+verify_jwt = false

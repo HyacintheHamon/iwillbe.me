@@ -60,10 +60,10 @@ own private feedback when aggregate analytics is off.
 
 ## Database and service changes
 
-1. `20261128013101_round5_mission_catalogue.sql` performs a non-destructive
+1. `20261228084948_round5_mission_catalogue.sql` performs a non-destructive
    catalogue upsert, adds joyful, and permits the adults age label. It cancels
    the entire import if a curated ID collides with a private mission.
-2. `20261128013107_mission_recommendation_metrics.sql` provides the restricted
+2. `20261228085000_mission_recommendation_metrics.sql` provides the restricted
    monthly aggregate RPC. Its public wrapper is a security invoker; its private
    implementation checks the SQL role as well as function grants.
 3. The Chloe function contains the current supplied master prompt, explicit

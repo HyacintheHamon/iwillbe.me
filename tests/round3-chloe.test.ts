@@ -110,7 +110,7 @@ test("fallback closes three consecutive nights and only support levels 2/3 suppr
   assert.equal(validNightThought({ format: "reframe", text: "" }), false);
 });
 
-function nightDatabase() {
+function nightDatabase(thoughts: Record<string, unknown>[] = []) {
   const history: Record<string, unknown>[] = [];
   const client = {
     from(table: string) {
@@ -128,6 +128,7 @@ function nightDatabase() {
         let rows: Record<string, unknown>[] = [];
         if (table === "profiles")
           rows = [{ timezone: "America/New_York", faith_tradition: null }];
+        else if (table === "night_thoughts") rows = thoughts;
         else if (table === "night_thought_history")
           rows = history.filter((row) =>
             [...filters].every(([key, value]) => row[key] === value),
@@ -522,11 +523,65 @@ test("a custom interest keeps its exact tag when an older client sends an empty 
 });
 
 test("current prompt preserves the when question, This year list and once-only preferences", () => {
-  assert.equal(PROMPT_VERSION, "chloe-2026-12-07-round5");
+  assert.equal(PROMPT_VERSION, "chloe-2026-12-21-round6");
   assert.match(MODES.morning, /When will you do it\?/);
   assert.match(MODES.monthly, /this_year_items/);
   const prompt = systemPrompt("monthly", {});
-  assert.match(prompt, /I'm Chloe\. You do the living/);
+  assert.match(prompt, /Hi, I'm Chloe,\s+your sidekick/);
   assert.match(prompt, /asked=true means never ask again/);
   assert.doesNotMatch(prompt, /Here.s your One year\s+out picture/);
+});
+
+test("unlisted night quotes become a reframe and cannot enter history through the preface", async (t) => {
+  const db = nightDatabase(
+    Array.from({ length: 8 }, (_, index) => ({
+      id: index + 1,
+      person: "Person " + index,
+      format: "quote",
+      text: "A credited line",
+      credit: "Source",
+      priorities: [index === 7 ? "calm" : "kind"],
+      traditions: [],
+      status: "verified",
+      once_only: false,
+    })),
+  );
+  let shortlist: { id: number }[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      shortlist = JSON.parse(
+        JSON.parse(String(init.body)).messages[0].content,
+      ).shortlist;
+      return Response.json({
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              thought_id: 999,
+              reframe: "A fabricated quotation.",
+              preface: "A fabricated citation.",
+              support_level: 0,
+            }),
+          },
+        ],
+      });
+    },
+  );
+  const result = await nightThought(
+    db.client as never,
+    db.client as never,
+    "owner",
+    "test",
+    "test",
+    "It felt calm.",
+    new Date("2026-12-29T04:30:00Z"),
+  );
+  assert.equal(shortlist.length, 5);
+  assert.equal(shortlist[0].id, 8);
+  assert.equal(result.thought?.format, "reframe");
+  assert.equal(db.history[0].day, "2026-12-28");
+  assert.equal(db.history[0].thought_id, null);
+  assert.doesNotMatch(JSON.stringify(db.history), /fabricated/);
 });

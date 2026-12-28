@@ -38,6 +38,7 @@ export type Entry = {
   meta: {
     planet?: Planet;
     priority_group?: string;
+    loop?: import("./loops").LoopPlan;
     ladder_step?: number;
     not_now_count?: number;
     last_activity_at?: string;
@@ -47,6 +48,7 @@ export type Entry = {
     version?: number | string;
     completed_at?: string;
     completed_day?: string;
+    onboarding_people?: string[];
     followup_key?: string;
     asked_day?: string;
     followup_status?: "shown" | "answered" | "skipped";
@@ -263,8 +265,24 @@ export function weekPeriod(day: string) {
   d.setUTCDate(d.getUTCDate() - d.getUTCDay());
   return `week:${d.toISOString().slice(0, 10)}`;
 }
+export function sundayDue(p: Practice, day: string) {
+  return (
+    new Date(day + "T12:00:00Z").getUTCDay() === 0 &&
+    !entriesOf(p, "review").some(
+      (e) => e.meta.period === weekPeriod(day) && e.state === "done",
+    )
+  );
+}
+
 export function rhythmDue(p: Practice, now = new Date()) {
   const day = dayInZone(p.profile.timezone, now);
+  if (sundayDue(p, day))
+    return {
+      kind: "weekly",
+      period: weekPeriod(day),
+      title: "Sunday review",
+      day,
+    };
   const reviews = entriesOf(p, "review");
   const month = day.slice(0, 7);
   const completed = (period: string) =>
@@ -289,14 +307,6 @@ export function rhythmDue(p: Practice, now = new Date()) {
       kind: "monthly",
       period: `moon:${month}`,
       title: "Your monthly check-in",
-      day,
-    };
-  const week = weekPeriod(day);
-  if (new Date(`${day}T12:00:00Z`).getUTCDay() === 0 && !completed(week))
-    return {
-      kind: "weekly",
-      period: week,
-      title: "Sunday Explore",
       day,
     };
   return null;

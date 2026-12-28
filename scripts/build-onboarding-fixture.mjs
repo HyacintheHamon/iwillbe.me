@@ -50,7 +50,7 @@ await writeFile(
 );
 const load = async (name) =>
   JSON.parse(
-    await readFile(path.join(root, `data/round5/${name}.json`), "utf8"),
+    await readFile(path.join(root, `data/round6/${name}.json`), "utf8"),
   );
 const missions = await load("missions");
 const interestLinks = await load("interest-links");

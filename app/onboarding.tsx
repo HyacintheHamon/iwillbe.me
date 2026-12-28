@@ -1,11 +1,7 @@
 import { placeKey } from "../supabase/functions/_shared/places";
 import React, { useEffect, useRef } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { BeforeOnboarding } from "../src/home-install";
 import { Wordmark } from "../src/brand-header";
 import { Redirect, router } from "expo-router";
 import * as Crypto from "expo-crypto";
@@ -243,6 +239,7 @@ function Onboarding() {
         meta: {
           ...existingSchedule?.meta,
           version: ONBOARDING_VERSION,
+          onboarding_people: people,
           completed_at: completedAt,
           completed_day: dayInZone(
             latest.current.profile.timezone,
@@ -609,4 +606,19 @@ const cardStyle = {
   padding: 18,
   gap: 12,
 };
-export default withAccount(Onboarding);
+function StartMap() {
+  const { data } = usePractice();
+  const [started] = React.useState(() =>
+    data.entries.some(
+      (entry) =>
+        entry.kind === "preferences" && entry.title === "Onboarding progress",
+    ),
+  );
+  if (started || data.profile.onboarded) return <Onboarding />;
+  return (
+    <BeforeOnboarding>
+      <Onboarding />
+    </BeforeOnboarding>
+  );
+}
+export default withAccount(StartMap);

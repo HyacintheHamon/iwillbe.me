@@ -1,7 +1,7 @@
 import { BrandHeader } from "../src/brand-header";
 import { placeKey, placePhrase } from "../supabase/functions/_shared/places";
-import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { LightbulbIcon } from "phosphor-react-native/src/icons/Lightbulb";
 import { LightningIcon } from "phosphor-react-native/src/icons/Lightning";
@@ -9,7 +9,15 @@ import { MinusIcon } from "phosphor-react-native/src/icons/Minus";
 import { BatteryLowIcon } from "phosphor-react-native/src/icons/BatteryLow";
 import { NightSummary } from "../src/night-summary";
 import { NightThought } from "../src/night-thought";
-import { nightCompletionMarker } from "../src/night-completion";
+import { Startup } from "../src/loading";
+import { ChloeWait, ChloeFade } from "../src/chloe-wait";
+import { SundayCard } from "../src/sunday-card";
+import { LoopCelebration } from "../src/loop-offer";
+import {
+  nightCompletionMarker,
+  nightAnswers,
+  obstacleCopy,
+} from "../src/night-completion";
 import { NightFollowupCard } from "../src/night-followup";
 import {
   followupInput,
@@ -27,6 +35,7 @@ import { shiftDay, type Intention, type Outcome } from "../src/domain";
 import { draftKey, useDraft } from "../src/drafts";
 import {
   entryInput,
+  sundayDue,
   entriesOf,
   type Energy,
   type Entry,
@@ -61,9 +70,15 @@ import {
 } from "../src/ui";
 
 export function NightCheckin({ home = false }: { home?: boolean }) {
-  const { data } = usePractice();
+  const { data, session } = usePractice();
+  const [editKey, setEditKey] = useState("");
   const { id } = useLocalSearchParams<{ id?: string }>();
   const today = useToday();
+  const openedDay = useRef(today);
+  const dayKey = session?.user.id + ":" + today + ":" + (id || "");
+  useEffect(() => {
+    if (!home && !id && openedDay.current !== today) router.replace("/");
+  }, [home, id, today]);
   const intention = data.intentions.find((item) =>
     id ? item.id === id : item.day === today,
   );
@@ -87,7 +102,14 @@ export function NightCheckin({ home = false }: { home?: boolean }) {
     );
   return (
     <NightForm
-      key={intention ? `${intention.id}:${focusKey(intention)}` : today}
+      key={[
+        dayKey,
+        intention?.id,
+        intention && focusKey(intention),
+        editKey,
+      ].join("|")}
+      editing={editKey.startsWith(dayKey + "|")}
+      edit={() => setEditKey(dayKey + "|" + Date.now())}
       home={home}
       intention={intention}
       today={today}
@@ -96,19 +118,27 @@ export function NightCheckin({ home = false }: { home?: boolean }) {
 }
 
 function NightForm({
+  editing,
+  edit,
   home,
   intention,
   today,
 }: {
+  editing: boolean;
+  edit: () => void;
   home: boolean;
   intention?: Intention;
   today: string;
 }) {
   const { data, session, checkIn, putEntry } = usePractice();
   const savedMission = useSavedMissionFamily(intention?.mission_id);
-  const prior = data.checkIns.find(
-    (check) => check.intention_id === intention?.id,
-  );
+  const prior = nightAnswers(data, intention?.day || today);
+  const sunday =
+    (!intention || intention.day === today) && sundayDue(data, today);
+  const [summaryReady, setSummaryReady] = useState(false);
+  const [thoughtReady, setThoughtReady] = useState(false);
+  const summaryLoaded = useCallback(() => setSummaryReady(true), []);
+  const thoughtLoaded = useCallback(() => setThoughtReady(true), []);
   const priorEvent = data.entries.find(
     (entry) =>
       entry.kind === "event" &&
@@ -139,7 +169,7 @@ function NightForm({
     },
   );
   const action = useAction();
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(() => !!prior && !editing);
   const [skipped, setSkipped] = useState(false);
   const [mapQuestionAlreadyShown, setMapQuestionAlreadyShown] = useState(false);
   const [markerError, setMarkerError] = useState("");
@@ -150,7 +180,8 @@ function NightForm({
   const markerPending = useRef<Promise<Entry> | null>(null);
   const markerKey = useRef("");
   const savedCheck = useRef("");
-  const quietNight = isHardDay(draft.note) || supportLevel(draft.note) > 0;
+  const reflection = done ? (prior?.reflection ?? draft.note) : draft.note;
+  const quietNight = isHardDay(reflection) || supportLevel(reflection) > 0;
   const growthAllowed = !quietNight && intention?.day === today && !skipped;
   const followup = nightFollowup(data, today, intention, draft.note);
   const completedDay = onboardingSchedule(data)?.meta.completed_day;
@@ -396,7 +427,15 @@ function NightForm({
         );
       if (supportLevel(draft.note) < 2)
         await putEntry(nightCompletionMarker(data, intention?.day || today));
-      await clear();
+      // A stale local draft must never undo a confirmed server save.
+      await clear().catch(() => {});
+      if (sunday && supportLevel(draft.note) < 2) {
+        router.replace({
+          pathname: "/rhythms",
+          params: { mode: "sunday", afterNight: "1" },
+        });
+        return;
+      }
       setDone(true);
     });
   const skip = () =>
@@ -462,96 +501,122 @@ function NightForm({
       );
       setTomorrowChoice(choice);
     });
-  if (!ready)
-    return <ActivityIndicator accessibilityLabel="Restoring your reflection" />;
+  if (!ready) return <Startup onRetry={edit} />;
+  const waiting =
+    done &&
+    supportLevel(reflection) < 2 &&
+    (!thoughtReady || (!skipped && !summaryReady));
   return (
     <Page
       key={done ? "goodnight" : "night"}
       header={
         home ? <BrandHeader /> : <TopBar title={done ? "Goodnight" : "Night"} />
       }
-      contentStyle={{ gap: 22, paddingBottom: 40 }}
+      contentStyle={{
+        gap: 22,
+        paddingBottom: 40,
+        ...(waiting ? { flexGrow: 1, justifyContent: "center" as const } : {}),
+      }}
     >
+      {waiting && (
+        <ChloeWait text="Wait a few seconds for a closing thought." />
+      )}
+      {sunday && !waiting && <SundayCard afterNight={done && !skipped} />}
       {done ? (
-        <>
-          <Title>Leave today here.</Title>
-          {skipped ? (
-            <View style={[s.card, { backgroundColor: C.soft }]}>
-              <Body>That&apos;s enough for tonight.</Body>
-            </View>
-          ) : (
-            <NightSummary
-              reflection={draft.note}
-              allowDiscovery={
-                !inFirstTwoWeeks && !followupNight && !mapQuestionAlreadyShown
-              }
-            />
-          )}
-          {!!plan?.text && !released && !skipped && (
-            <View style={[s.card, { gap: 10 }]}>
-              <Body style={{ color: C.gold, fontFamily: F.strong }}>
-                A smaller step for tomorrow
-              </Body>
-              <Body>{plan.text}</Body>
-              <Body style={{ color: C.muted, fontSize: 13 }}>
-                An idea for the morning. You can choose something else.
-              </Body>
-            </View>
-          )}
-          {intention && growthAllowed && !released && !skipped && (
-            <View style={[s.card, { gap: 14, borderRadius: 24 }]}>
-              <Body style={{ fontFamily: F.bold, fontSize: 19 }}>
-                Same focus tomorrow?
-              </Body>
-              <Button
-                secondary
-                label={
-                  tomorrowChoice === "keep"
-                    ? "Ready for tomorrow morning"
-                    : "Yes, keep it"
+        <View style={{ display: waiting ? "none" : "flex" }}>
+          <ChloeFade gap={22} visible={!waiting}>
+            <Title>Leave today here.</Title>
+            {skipped ? (
+              <View style={[s.card, { backgroundColor: C.soft }]}>
+                <Body>That&apos;s enough for tonight.</Body>
+              </View>
+            ) : (
+              <NightSummary
+                reflection={reflection}
+                onReady={summaryLoaded}
+                allowDiscovery={
+                  !inFirstTwoWeeks && !followupNight && !mapQuestionAlreadyShown
                 }
-                loading={action.busy}
-                onPress={() => void saveTomorrow("keep")}
-              />
-              <TextButton
-                label={
-                  tomorrowChoice === "morning"
-                    ? "You can choose in the morning"
-                    : "I'll choose in the morning"
-                }
-                disabled={action.busy}
-                onPress={() => void saveTomorrow("morning")}
-              />
-            </View>
-          )}
-          {!skipped &&
-            !quietNight &&
-            !mapQuestionAlreadyShown &&
-            (!intention || intention.day === today) &&
-            !showObstacle &&
-            !newInterest && (
-              <NightFollowupCard
-                day={today}
-                focus={intention}
-                reflection={draft.note}
               />
             )}
-          <NightThought reflection={skipped ? "" : draft.note} />
-          <Notice text={action.error} tone="error" />
-          {!quietNight && (!intention || intention.day === today) && (
-            <Button
-              secondary
-              label="Set tomorrow's focus"
-              onPress={() =>
-                router.push({
-                  pathname: "/",
-                  params: { planFor: shiftDay(today, 1) },
-                })
-              }
+            {!!plan?.text && !released && !skipped && (
+              <View style={[s.card, { gap: 10 }]}>
+                <Body style={{ color: C.gold, fontFamily: F.strong }}>
+                  A smaller step for tomorrow
+                </Body>
+                <Body>{plan.text}</Body>
+                <Body style={{ color: C.muted, fontSize: 13 }}>
+                  An idea for the morning. You can choose something else.
+                </Body>
+              </View>
+            )}
+            {intention && growthAllowed && !released && !skipped && (
+              <View style={[s.card, { gap: 14, borderRadius: 24 }]}>
+                <Body style={{ fontFamily: F.bold, fontSize: 19 }}>
+                  Same focus tomorrow?
+                </Body>
+                <Button
+                  secondary
+                  label={
+                    tomorrowChoice === "keep"
+                      ? "Ready for tomorrow morning"
+                      : "Yes, keep it"
+                  }
+                  loading={action.busy}
+                  onPress={() => void saveTomorrow("keep")}
+                />
+                <TextButton
+                  label={
+                    tomorrowChoice === "morning"
+                      ? "You can choose in the morning"
+                      : "I'll choose in the morning"
+                  }
+                  disabled={action.busy}
+                  onPress={() => void saveTomorrow("morning")}
+                />
+              </View>
+            )}
+            {!skipped &&
+              !quietNight &&
+              !mapQuestionAlreadyShown &&
+              (!intention || intention.day === today) &&
+              !showObstacle &&
+              !newInterest && (
+                <NightFollowupCard
+                  day={today}
+                  focus={intention}
+                  reflection={reflection}
+                />
+              )}
+            {!quietNight && !skipped && <LoopCelebration day={today} />}
+            <NightThought
+              reflection={skipped ? "" : reflection}
+              onReady={thoughtLoaded}
             />
-          )}
-          <Button label="Goodnight" onPress={() => router.replace("/")} />
-        </>
+            <Notice text={action.error} tone="error" />
+            {!quietNight && (!intention || intention.day === today) && (
+              <Button
+                secondary
+                label="Set tomorrow's focus"
+                onPress={() =>
+                  router.push({
+                    pathname: "/",
+                    params: { planFor: shiftDay(today, 1) },
+                  })
+                }
+              />
+            )}
+            {!skipped && (!intention || intention.day === today) && (
+              <TextButton label="Edit tonight's check-in" onPress={edit} />
+            )}
+            {!home && (
+              <TextButton
+                label="Back to Today"
+                onPress={() => router.replace("/")}
+              />
+            )}
+          </ChloeFade>
+        </View>
       ) : (
         <>
           {home && (
@@ -714,9 +779,7 @@ function NightForm({
               ]}
             >
               <Body style={{ fontFamily: F.strong }}>
-                {Math.floor(Date.parse(today) / 86400000) % 2
-                  ? "No worries if today went sideways. What got in the way?"
-                  : "That one didn't happen today. Want to look at what made it tricky?"}
+                {obstacleCopy(draft.outcome)}
               </Body>
               <View style={s.wrap}>
                 {OBSTACLES.map((obstacle) => (
@@ -828,11 +891,15 @@ function NightForm({
             </View>
           ) : null}
           <Notice
-            text={action.error || draftError || markerError}
+            text={
+              action.error
+                ? "Couldn't save, try again"
+                : draftError || markerError
+            }
             tone="error"
           />
           <Button
-            label="Done"
+            label="Goodnight"
             loading={action.busy}
             disabled={
               !draft.outcome ||

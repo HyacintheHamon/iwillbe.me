@@ -75,7 +75,7 @@ the optional cross-user analytics consent described below.
 
 ## Monthly mission metrics
 
-After applying `20261128013107_mission_recommendation_metrics.sql`, a service-role
+After applying `20261228085000_mission_recommendation_metrics.sql`, a service-role
 client can call `get_mission_recommendation_metrics` with `p_month: YYYY-MM-01`.
 The response has `month`, `month_start`, `month_end_exclusive` and a `missions`
 array. A single JSON result retains the full catalogue beyond the REST row cap.

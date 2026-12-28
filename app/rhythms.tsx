@@ -36,10 +36,18 @@ import {
 import { supabase } from "../src/supabase";
 import { recordScreenVisit } from "../src/usage";
 import { InterestDiscovery } from "../src/interest-discovery";
+import {
+  sundayHistory,
+  sundayQuestion,
+} from "../supabase/functions/_shared/sunday";
+import { onboardingFlowContext } from "../supabase/functions/chloe/onboarding-schedule";
+import { ChloeWait } from "../src/chloe-wait";
+import { SupportNotice } from "../src/support";
 import { SundayOnboarding } from "../src/sunday-onboarding";
 import {
   isShortOnboardingSunday,
   sundayOnboardingPhase,
+  sundayOnboardingCompletion,
 } from "../src/onboarding-followups";
 type Review = {
   intro: string;
@@ -51,6 +59,10 @@ type Review = {
 };
 function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
   const { data, session, putEntry } = usePractice();
+  const { afterNight } = useLocalSearchParams<{ afterNight?: string }>();
+  const [prompt, setPrompt] = useState("");
+  const [suggestion, setSuggestion] = useState("");
+  const [support, setSupport] = useState(0);
   const extra = useRound2();
   const today = useToday();
   const action = useAction();
@@ -59,6 +71,19 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
   );
   const [onboardingDone, setOnboardingDone] = useState(false);
   const shortSunday = mode === "weekly" && isShortOnboardingSunday(data, today);
+  const firstSundayRead =
+    shortSunday &&
+    sundayOnboardingCompletion(data, 1)?.meta.asked_day === today &&
+    data.checkIns.some(
+      (check) =>
+        check.energy &&
+        data.intentions.some(
+          (i) =>
+            i.id === check.intention_id &&
+            i.day <= today &&
+            Date.parse(today) - Date.parse(i.day) < 7 * 86400000,
+        ),
+    );
   const [step, setStep] = useState(() =>
       shortSunday && !onboardingPhase ? 5 : 0,
     ),
@@ -107,7 +132,7 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
     : undefined;
   useEffect(() => {
     let active = true;
-    if (mode === "weekly" && !shortSunday)
+    if (mode === "weekly" && (!shortSunday || firstSundayRead))
       void supabase.functions
         .invoke("chloe", { body: { action: "round2_review", day: today } })
         .then((r) => {
@@ -121,7 +146,46 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
     return () => {
       active = false;
     };
-  }, [mode, today, shortSunday]);
+  }, [mode, today, shortSunday, firstSundayRead]);
+  const startReflection = async () => {
+    const history = sundayHistory(data.entries);
+    const asked = history.find((item) => item.day === today);
+    const recent = (day: string, days: number) =>
+      today >= day && Date.parse(today) - Date.parse(day) < days * 86_400_000;
+    const hardNotes = data.checkIns
+      .filter((c) => isHardDay(c.reflection || ""))
+      .map((c) => data.intentions.find((i) => i.id === c.intention_id)?.day)
+      .filter((day): day is string => !!day);
+    const question =
+      asked?.question ||
+      sundayQuestion({
+        day: today,
+        history,
+        joined: data.profile.joined_at,
+        hardWeek:
+          extra.summaries.some((s) => s.hard_day && recent(s.day, 7)) ||
+          hardNotes.some((day) => recent(day, 7)),
+        hardSeason: hardNotes.some((day) => recent(day, 92)),
+        people: review?.moment === "people_question",
+        regularWhy: onboardingFlowContext(data.entries, today)
+          .onboarding_regular_why_question,
+      });
+    if (!question) {
+      setStep(4);
+      return;
+    }
+    // Reserve only when the person reaches this screen. Skipping and re-opening
+    // must use the same dated prompt, even if the AI request is still in flight.
+    if (!asked)
+      await putEntry(
+        entryInput("preferences", "Sunday reflection", {
+          body: question,
+          meta: { asked_day: today, period },
+        }),
+      );
+    setPrompt(question);
+    setStep(2);
+  };
   const done = () =>
     action.run(async () => {
       const old = data.entries.find(
@@ -153,19 +217,43 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
           }),
         );
       }
-      setStep(6);
+      if (mode === "weekly" && afterNight === "1") router.replace("/reflect");
+      else setStep(6);
     });
+  const moveOn = () => setStep(moment === "narrowing" ? 3 : 4);
+  const suggestStep = async () => {
+    setStep(7);
+    const response = await supabase.functions.invoke("chloe", {
+      body: { action: "round2_weekly_step", question: prompt, answer: note },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (response.error || response.data?.error)
+      throw new Error("Chloe couldn’t suggest a step. Your answer is saved.");
+    if (response.data?.support_level >= 2) {
+      setSupport(response.data.support_level);
+      return;
+    }
+    if (response.data?.suppressed) return moveOn();
+    if (!response.data?.step)
+      throw new Error("Chloe couldn’t suggest a step. Your answer is saved.");
+    setSuggestion(response.data.step);
+  };
   const saveReflection = () =>
     action.run(async () => {
-      if (note.trim())
-        await putEntry(
-          entryInput(
-            "story",
-            review?.reflection || "What was the best part of your week?",
-            { body: note, source: "Sunday · your words", meta: { period } },
-          ),
-        );
-      setStep(moment === "narrowing" ? 3 : 4);
+      if (!note.trim()) return moveOn();
+      const saved = data.entries.find(
+        (e) =>
+          e.kind === "story" && e.title === prompt && e.meta.period === period,
+      );
+      await putEntry(
+        entryInput("story", prompt, {
+          ...saved,
+          body: note,
+          source: "Sunday · your words",
+          meta: { period },
+        }),
+      );
+      await suggestStep();
     });
   const annual =
     !!data.profile.joined_at &&
@@ -246,7 +334,10 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
               <Notice text={reviewError} />
               <Button
                 label="Next"
-                onPress={() => setStep(review?.pattern ? 1 : 2)}
+                disabled={action.busy}
+                onPress={() =>
+                  review?.pattern ? setStep(1) : action.run(startReflection)
+                }
               />
             </>
           )}
@@ -269,19 +360,21 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
                         },
                       ),
                     );
-                    setStep(2);
+                    await startReflection();
                   })
                 }
               />
-              <TextButton label="Not really" onPress={() => setStep(2)} />
+              <TextButton
+                label="Not really"
+                disabled={action.busy}
+                onPress={() => action.run(startReflection)}
+              />
             </>
           )}
           {step === 2 && (
             <>
               <Title>A moment to reflect</Title>
-              <Body>
-                {review?.reflection || "What was the best part of your week?"}
-              </Body>
+              <Body>{prompt}</Body>
               <Field
                 multiline
                 label="In your words"
@@ -289,41 +382,98 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
                 onChangeText={setNote}
                 maxLength={2000}
               />
-              {moment === "people_question" && !!note.trim() && (
-                <>
-                  <TextButton
-                    label="Add to my places"
-                    onPress={() =>
-                      action.run(async () => {
-                        await extra.addPlace(note);
-                        setStep(4);
-                      })
-                    }
-                  />
-                  <TextButton
-                    label="Add to things I want to do"
-                    onPress={() =>
-                      action.run(async () => {
-                        await putEntry(
-                          entryInput(
-                            "backlog",
-                            `Spend time with ${note.trim()}`,
-                            { state: "open", source: "Sunday · chosen by you" },
-                          ),
-                        );
-                        setStep(4);
-                      })
-                    }
-                  />
-                </>
-              )}
+              {[
+                "Who lifted you up this week?",
+                "Who would you like more of in your life?",
+              ].includes(prompt) &&
+                !!note.trim() && (
+                  <>
+                    <TextButton
+                      label="Add to my places"
+                      onPress={() =>
+                        action.run(async () => {
+                          await extra.addPlace(note);
+                          setStep(4);
+                        })
+                      }
+                    />
+                    <TextButton
+                      label="Add to things I want to do"
+                      onPress={() =>
+                        action.run(async () => {
+                          await putEntry(
+                            entryInput(
+                              "backlog",
+                              `Spend time with ${note.trim()}`,
+                              {
+                                state: "open",
+                                source: "Sunday · chosen by you",
+                              },
+                            ),
+                          );
+                          setStep(4);
+                        })
+                      }
+                    />
+                  </>
+                )}
               <Button
                 label={moment === "people_question" ? "Just noting it" : "Next"}
+                loading={action.busy}
                 onPress={saveReflection}
               />
               <TextButton
                 label="Skip"
-                onPress={() => setStep(moment === "narrowing" ? 3 : 4)}
+                disabled={action.busy}
+                onPress={moveOn}
+              />
+            </>
+          )}
+          {step === 7 && (
+            <>
+              <Title>One small step</Title>
+              {support >= 2 ? (
+                <SupportNotice level={support} />
+              ) : suggestion ? (
+                <View style={s.card}>
+                  <Body>{suggestion}</Body>
+                  <Button
+                    label="Save for this week"
+                    loading={action.busy}
+                    onPress={() =>
+                      action.run(async () => {
+                        const existing = data.entries.find(
+                          (entry) =>
+                            entry.kind === "backlog" &&
+                            entry.meta.period === period &&
+                            entry.title === suggestion &&
+                            entry.state === "open",
+                        );
+                        if (!existing)
+                          await putEntry(
+                            entryInput("backlog", suggestion, {
+                              state: "open",
+                              source: "Sunday · chosen by you",
+                              meta: { period },
+                            }),
+                          );
+                        moveOn();
+                      })
+                    }
+                  />
+                </View>
+              ) : action.busy ? (
+                <ChloeWait text="Give me a few seconds. I’m looking at your answer." />
+              ) : (
+                <Button
+                  label="Try again"
+                  onPress={() => action.run(suggestStep)}
+                />
+              )}
+              <TextButton
+                disabled={action.busy}
+                label="Skip"
+                onPress={moveOn}
               />
             </>
           )}
@@ -429,6 +579,15 @@ function ReviewRhythm({ mode }: { mode: "weekly" | "monthly" }) {
           )}
           {step === 5 && (
             <>
+              {firstSundayRead && review?.pattern && (
+                <View style={s.card}>
+                  <Body style={{ color: C.gold }}>One thing I noticed</Body>
+                  <Body>{review.pattern}</Body>
+                </View>
+              )}
+              {firstSundayRead && !review && !reviewError && (
+                <ChloeWait text="Give me a few seconds. I’m looking at your answers." />
+              )}
               <Title>Plan the week</Title>
               {explore && <Body>You chose to explore {explore}.</Body>}
               <Body>Which priority will you lean into?</Body>

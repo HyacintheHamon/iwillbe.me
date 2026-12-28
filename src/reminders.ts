@@ -1,6 +1,8 @@
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
+import { disableWebPush, enableWebPush, webRemindersEnabled } from "./web-push";
+import { phoneSchedule } from "../supabase/functions/_shared/reminder-copy";
 import type { Practice } from "./domain";
 import { reminderCalendar, validReminderTime } from "./reminder-calendar";
 
@@ -42,26 +44,37 @@ export async function downloadReminderCalendar(
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+export async function remindersEnabled() {
+  if (Platform.OS === "web") return webRemindersEnabled();
+  return (
+    !!(await AsyncStorage.getItem(KEY)) &&
+    (await Notifications.getPermissionsAsync()).granted
+  );
+}
 export async function scheduleReminders(
   morning: string,
   evening: string,
-  practice?: Practice,
+  saveTimes: () => Promise<void>,
+  askPermission = true,
 ) {
   const requestedGeneration = generation;
-  if (Platform.OS === "web")
-    throw new Error("Add these reminders to your calendar from Settings.");
   if (![morning, evening].every(validReminderTime))
     throw new Error("Use a time like 08:00 or 20:30.");
+  if (Platform.OS === "web")
+    return askPermission ? enableWebPush(saveTimes) : saveTimes();
   if (Platform.OS === "android")
     await Notifications.setNotificationChannelAsync("rituals", {
       name: "Your daily rituals",
       importance: 3,
     });
-  const permission = await Notifications.requestPermissionsAsync();
+  const permission = askPermission
+    ? await Notifications.requestPermissionsAsync()
+    : await Notifications.getPermissionsAsync();
   if (!permission.granted)
     throw new Error(
       "Allow notifications in your phone settings to receive reminders.",
     );
+  await saveTimes();
   pending = pending
     .catch(() => {})
     .then(async () => {
@@ -77,7 +90,7 @@ export async function scheduleReminders(
   await pending;
   if (requestedGeneration !== generation) return;
   lastSchedule = "";
-  await syncReminders(practice);
+  await syncReminders();
 }
 export function syncReminders(_practice?: Practice) {
   if (Platform.OS === "web") return Promise.resolve();
@@ -101,45 +114,34 @@ export function syncReminders(_practice?: Practice) {
         const scheduled =
           await Notifications.getAllScheduledNotificationsAsync();
         if (
-          ["/ritual", "/reflect"].every((url) =>
-            scheduled.some((item) => item.content.data?.url === url),
-          )
+          scheduled.length === 8 &&
+          scheduled.filter((item) => item.content.data?.url === "/").length ===
+            7 &&
+          scheduled.some((item) => item.content.data?.url === "/reflect")
         )
           return;
       }
       await Notifications.cancelAllScheduledNotificationsAsync();
       if (requestedGeneration !== generation) return;
       try {
-        for (const [time, title, body, url] of [
-          [
-            morning,
-            "Pick today's one thing",
-            "One small commitment, then back to your day.",
-            "/ritual",
-          ],
-          [
-            evening,
-            "A moment to look back",
-            "A short reflection, when it helps.",
-            "/reflect",
-          ],
-        ]) {
+        for (const { time, title, url, weekday } of phoneSchedule(
+          morning,
+          evening,
+        )) {
           const [hour, minute] = time.split(":").map(Number);
+          const components = { hour, minute, channelId: "rituals" };
           await Notifications.scheduleNotificationAsync({
-            content: { title, body, data: { url } },
+            content: { title, data: { url } },
             trigger:
-              Platform.OS === "ios"
+              weekday == null
                 ? {
-                    type: Notifications.SchedulableTriggerInputTypes.CALENDAR,
-                    hour,
-                    minute,
-                    repeats: true,
+                    type: Notifications.SchedulableTriggerInputTypes.DAILY,
+                    ...components,
                   }
                 : {
-                    type: Notifications.SchedulableTriggerInputTypes.DAILY,
-                    hour,
-                    minute,
-                    channelId: "rituals",
+                    type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+                    ...components,
+                    weekday,
                   },
           });
         }
@@ -157,7 +159,7 @@ export function syncReminders(_practice?: Practice) {
 export async function cancelReminders() {
   generation += 1;
   lastSchedule = "";
-  if (Platform.OS === "web") return;
+  if (Platform.OS === "web") return disableWebPush();
   pending = pending
     .catch(() => {})
     .then(async () => {

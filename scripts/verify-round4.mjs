@@ -423,7 +423,12 @@ try {
   await times.getByLabel("Morning", { exact: true }).fill("07:15");
   await times.getByLabel("Night", { exact: true }).fill("21:35");
   const downloading = questions.page.waitForEvent("download");
-  await times.getByRole("button", { name: "Add to my calendar" }).click();
+  await times
+    .getByRole("button", { name: "Prefer calendar reminders?" })
+    .click();
+  await times
+    .getByRole("button", { name: "Download my calendar reminders" })
+    .click();
   const download = await downloading;
   const calendar = (await readFile(await download.path(), "utf8")).replace(
     /\r\n /g,
@@ -431,7 +436,9 @@ try {
   );
   assert.equal(calendar.match(/^TRIGGER;RELATED=START:PT0S/gm).length, 2);
   assert.ok(calendar.includes("T071500") && calendar.includes("T213500"));
-  await times.getByRole("button", { name: "Save", exact: true }).click();
+  await times
+    .getByRole("button", { name: "Save times only", exact: true })
+    .click();
   await expect(times).toHaveCount(0);
   const places = card("Where do you spend most of your day?");
   await places.getByRole("button", { name: "Answer now" }).click();

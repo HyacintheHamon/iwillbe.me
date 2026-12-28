@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View, Text, ScrollView, Platform, Pressable } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { pendingForLoopId, withLoopIdea } from "../src/loops";
+import { BigFocusOffer } from "../src/loop-offer";
+import { SundayCard } from "../src/sunday-card";
+import { Startup } from "../src/loading";
+import { nightAnswers } from "../src/night-completion";
 import { NightCheckin } from "./reflect";
 import { GrowingInput } from "../src/growing-input";
 import { placePhrase } from "../supabase/functions/_shared/places";
@@ -64,7 +69,7 @@ import { missionFeedbackEntry } from "../src/mission-feedback";
 
 export default function Home() {
   const { session } = usePractice();
-  return session ? <Today /> : <Landing />;
+  return session ? <Today key={session.user.id} /> : <Landing />;
 }
 
 function IdeaCard({
@@ -163,7 +168,7 @@ function IdeaCard({
           </Body>
         </View>
         <Body style={{ fontFamily: F.strong, fontSize: 17, lineHeight: 25 }}>
-          {resolved.text}
+          {loading ? "Finding a step that fits your day…" : resolved.text}
         </Body>
         <Body style={{ color: C.muted, fontSize: 13 }}>
           {resolved.minutes
@@ -211,6 +216,7 @@ function Today() {
     somedayId?: string;
     focusText?: string;
     focusSource?: string;
+    loopStepId?: string;
   }>();
   const planning = params.planFor === shiftDay(localDay, 1);
   const today = planning ? params.planFor! : localDay;
@@ -243,7 +249,11 @@ function Today() {
     owner.current = session?.user.id;
   }, [session?.user.id]);
   const hour = localHour(data.profile.timezone, now);
-  const evening = !planning && hour >= 17;
+  const firstDay =
+    onboardingSchedule(data)?.meta.completed_day === localDay &&
+    !data.intentions.length;
+  const evening =
+    !planning && (!!nightAnswers(data, localDay) || (hour >= 17 && !firstDay));
   const current = data.intentions.find((i) => i.day === today);
   const savedFamily = useSavedMissionFamily(current?.mission_id);
   const check = data.checkIns.find((c) => c.intention_id === current?.id);
@@ -329,7 +339,33 @@ function Today() {
       ),
     });
   }
-  const ideas = ideaSnapshot.items;
+  const [firstIdea, setFirstIdea] = useState("");
+  const ideas = withLoopIdea(data, ideaSnapshot.items, today).slice();
+  if (
+    firstIdea &&
+    !planning &&
+    !data.intentions.length &&
+    onboardingSchedule(data)?.meta.completed_day === localDay
+  )
+    ideas.unshift({
+      id: "first-read",
+      kind: "reminder",
+      label: "Chloe",
+      stage: "One thing for today",
+      text: firstIdea,
+      pending: {
+        text: firstIdea,
+        source: "suggested",
+        priority: "",
+        interest: "",
+        place: "",
+        missionId: null,
+        missionStep: null,
+        level: null,
+        type: "do",
+        somedayId: null,
+      },
+    });
   const observed = useRef(new Set<string>());
   useEffect(() => {
     if (!choosing || !ready || !session?.user.id) return;
@@ -449,7 +485,7 @@ function Today() {
     if (
       !ready ||
       !data.profile.onboarded ||
-      (!params.missionId && !params.focusText)
+      (!params.loopStepId && !params.missionId && !params.focusText)
     )
       return;
     const key = JSON.stringify(params);
@@ -462,7 +498,9 @@ function Today() {
     const requestOwner = session?.user.id;
     const load = async () => {
       let pending: PendingFocus;
-      if (params.missionId) {
+      if (params.loopStepId) {
+        pending = pendingForLoopId(data, params.loopStepId);
+      } else if (params.missionId) {
         let mission = MISSIONS.find((item) => item.id === params.missionId);
         if (!mission) {
           const response = await supabase
@@ -518,6 +556,7 @@ function Today() {
         somedayId: undefined,
         focusText: undefined,
         focusSource: undefined,
+        loopStepId: undefined,
       });
     };
     void load().catch((error) => {
@@ -672,6 +711,7 @@ function Today() {
         pending.interest,
         {
           source: pending.source,
+          loop_step_id: pending.loopStepId || null,
           mission_id: pending.missionId,
           mission_step: pending.missionStep,
           level: pending.level,
@@ -762,6 +802,7 @@ function Today() {
         context.interest,
         {
           revision: current.revision,
+          loop_step_id: current.loop_step_id,
           mission_id: mission.id,
           mission_step: mission.ladder_step,
           level: nextLevel,
@@ -911,7 +952,7 @@ function Today() {
       setNotice("");
     });
   const context = `${draft.pending?.text || ""} ${draft.pending?.place || ""}`;
-  if (!ready) return null;
+  if (!ready) return <Startup onRetry={() => router.replace("/")} />;
   if (data.profile.onboarded && evening) return <NightCheckin home />;
   return (
     <Page
@@ -933,7 +974,8 @@ function Today() {
         </>
       ) : (
         <>
-          {!planning && <FirstTodayIntro />}
+          {!planning && due?.kind === "weekly" && <SundayCard />}
+          {!planning && <FirstTodayIntro onIdea={setFirstIdea} />}
           {(planning || choosing || draft.pending) && (
             <Title style={{ fontSize: 32, lineHeight: 38 }}>
               Who will you be{" "}
@@ -1061,6 +1103,12 @@ function Today() {
               ]}
             >
               <Body style={{ fontFamily: F.strong }}>{draft.pending.text}</Body>
+              <BigFocusOffer
+                pending={draft.pending}
+                onChoose={(pending) =>
+                  update({ pending, plan: "", sourceEntryId: "" })
+                }
+              />
               {shouldAskKidsAges(data, context) ? (
                 <KidsAgesPrompt context={context} />
               ) : (
@@ -1235,17 +1283,21 @@ function Today() {
               <Button label="Goodnight" onPress={() => router.replace("/")} />
             </>
           )}
-          {!!notice && <Notice text={notice} />}
-          {!planning && due ? (
+          {extra.error && (
             <TextButton
-              label={
-                due.kind === "monthly" ? "Monthly check-in" : "Sunday review"
-              }
+              label="Try again"
+              onPress={() => void extra.refresh()}
+            />
+          )}
+          {!!notice && <Notice text={notice} />}
+          {!planning && due?.kind === "monthly" ? (
+            <TextButton
+              label="Monthly check-in"
               onPress={() =>
                 router.push({
                   pathname: "/rhythms",
                   params: {
-                    mode: due.kind === "monthly" ? "monthly" : "sunday",
+                    mode: "monthly",
                   },
                 })
               }
